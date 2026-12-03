@@ -63,8 +63,10 @@ of atoms.
 | `atomic_numbers` | NumPy `int64` array, one value per atom |
 | `formal_charges` | NumPy `int64` array, one value per atom |
 | `bonds` | NumPy `int64` array of rows `(first_atom, second_atom, order)` |
+| `coordination_bonds` | NumPy `int64` array of rows `(first_atom, second_atom)`: [metal coordination](formats.md#metal-coordination) read from the file or given as an argument, not among `bonds` |
 | `coordinates` | NumPy `float64` array in ångströms, shape `(conformers, atoms, 3)` |
 | `atom_count`, `bond_count`, `conformer_count` | Numbers of atoms, bonds, and conformers |
+| `coordination_bond_count` | Number of coordination bonds |
 | `has_coordinates` | `True` when the molecule has at least one conformer |
 | `name` | Name of the molecule |
 | `atom_names`, `conformer_names` | Names of the atoms and conformers, such as `"CA"` or `"model-2"`; empty strings where there are none |

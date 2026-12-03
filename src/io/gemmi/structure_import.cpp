@@ -213,6 +213,28 @@ void share_equal_labels(const std::span<SourceAtomReference> sites,
     return bonds;
 }
 
+[[nodiscard]] auto remap_coordination_bonds(std::vector<core::CoordinationBond> links,
+                                            const std::span<const std::size_t> order)
+    -> std::vector<core::CoordinationBond> {
+    if (links.empty()) {
+        return links;
+    }
+    auto old_to_new = std::vector<std::size_t>(order.size());
+    for (std::size_t new_index = 0; new_index < order.size(); ++new_index) {
+        old_to_new[order[new_index]] = new_index;
+    }
+    for (auto& link : links) {
+        if (link.first_atom_index() >= old_to_new.size() ||
+            link.second_atom_index() >= old_to_new.size()) {
+            throw std::logic_error{
+                "structural coordination endpoint is outside selected atom mapping"};
+        }
+        link = core::CoordinationBond{old_to_new[link.first_atom_index()],
+                                      old_to_new[link.second_atom_index()]};
+    }
+    return links;
+}
+
 // Names a residue as "MSE A 1" and its listed atoms as "(SE, CE)". The residue and atom names are
 // the label-first names that templates and component bonds are matched by.
 [[nodiscard]] auto describe_residue(const SourceComponentInstance& component,
@@ -412,6 +434,8 @@ auto make_record(const ::gemmi::Structure& structure,
     auto assignment = ::chargefw::io::gemmi::bonds::assign(selected_model, bond_strategy,
                                                            dictionary, std::move(explicit_bonds));
     auto bonds = remap_bonds(std::move(assignment.bonds), source_orders.front());
+    auto coordination_bonds =
+        remap_coordination_bonds(std::move(assignment.coordination_bonds), source_orders.front());
 
     auto atom_references = source_models.front().conformer.sites;
     auto conformer_references = std::vector<SourceConformerReference>{};
@@ -458,7 +482,7 @@ auto make_record(const ::gemmi::Structure& structure,
 
     return io::make_record(std::move(first.atoms), std::move(bonds), std::move(conformers),
                            std::move(identity), std::move(name), std::move(issues),
-                           std::move(metadata));
+                           std::move(metadata), std::move(coordination_bonds));
 }
 
 } // namespace chargefw::io::gemmi::structure_import

@@ -360,3 +360,76 @@ def test_component_dictionary_gives_bonds_only_when_named() -> None:
         chargefw.io.ComponentDictionary(sdf)
     assert other_file.value.kind == "no_records"
     assert other_file.value.source_name == str(sdf)
+
+
+CIF_FIXTURES = Path(__file__).parents[1] / "fixtures" / "synthetic" / "cif"
+
+
+def test_coordination_bonds_are_read_apart_from_bonds() -> None:
+    # A water between a magnesium and a calcium ion, with metalc rows for both ions.
+    plain = chargefw.io.read(CIF_FIXTURES / "fixed_ions.cif", format="mmcif")[0]
+    coordinated = chargefw.io.read(CIF_FIXTURES / "coordination.cif", format="mmcif")[0]
+
+    assert plain.coordination_bond_count == 0
+    assert plain.coordination_bonds.shape == (0, 2)
+    assert coordinated.coordination_bonds.tolist() == [[3, 0], [4, 0]]
+    assert coordinated.coordination_bond_count == 2
+    assert not coordinated.coordination_bonds.flags.writeable
+    assert np.array_equal(coordinated.bonds, plain.bonds)
+    templates = chargefw.io.read(
+        CIF_FIXTURES / "coordination.cif", format="mmcif", bonds="templates"
+    )
+    assert templates[0].coordination_bond_count == 0
+
+
+def test_molecule_accepts_and_validates_coordination_bonds() -> None:
+    molecule = chargefw.Molecule(
+        [8, 1, 1, 12],
+        formal_charges=[0, 0, 0, 2],
+        bonds=[[0, 1, 1], [0, 2, 1]],
+        coordination_bonds=[[3, 0]],
+    )
+    assert molecule.coordination_bonds.tolist() == [[3, 0]]
+    assert molecule.bond_count == 2
+
+    invalid = (
+        [[3, 0, 1]],
+        [[3, 4]],
+        [[3, 3]],
+        [[3, 0], [0, 3]],
+        [[1, 0]],  # a pair that a bond already joins
+    )
+    for links in invalid:
+        with pytest.raises(ValueError):
+            chargefw.Molecule([8, 1, 1, 12], bonds=[[0, 1, 1], [0, 2, 1]], coordination_bonds=links)
+
+
+@pytest.mark.parametrize("fixed_ions", [None, ["MG", "CA"]])
+@pytest.mark.parametrize("method", ["sqeqp", "sqe", "sqeq0", "eem", "peoe"])
+def test_coordination_bonds_leave_calculations_unchanged(
+    method: str, fixed_ions: list[str] | None
+) -> None:
+    def outcome(name: str) -> tuple[object, ...]:
+        molecules = chargefw.io.read(CIF_FIXTURES / name, format="mmcif")
+        try:
+            result = chargefw.calculate(molecules, method=method, fixed_ions=fixed_ions)
+        except chargefw.ChargeFWError as error:
+            # The two files differ in their data block names, which messages quote.
+            return (type(error).__name__, str(error).replace(name.removesuffix(".cif"), "<name>"))
+        values = np.asarray(result.assignments[0].values, dtype=np.float64)
+        plan = result.plan
+        assert plan is not None
+        sources = plan.fixed_ions.sources if plan.fixed_ions else ()
+        return (
+            values.tobytes(),
+            plan.parameter_set.id if plan.parameter_set else None,
+            tuple((source.component_id, source.atom_index, source.charge) for source in sources),
+            tuple(str(issue.kind) for issue in result.input_warnings),
+        )
+
+    coordinated, plain = outcome("coordination.cif"), outcome("fixed_ions.cif")
+    assert coordinated == plain
+    # With the ions fixed, the methods that accept fixed ions calculate; without them, no bundled set
+    # has parameters for Mg and Ca, and PEOE does not accept fixed ions.
+    calculates = fixed_ions is not None and method != "peoe"
+    assert isinstance(coordinated[0], bytes) == calculates

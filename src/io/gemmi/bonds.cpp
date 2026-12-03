@@ -8,6 +8,7 @@
 #include <chargefw/io/parse_error.h>
 #include <gemmi/chemcomp.hpp>
 #include <gemmi/cif.hpp>
+#include <gemmi/util.hpp>
 
 #include <algorithm>
 #include <array>
@@ -18,6 +19,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -200,6 +202,123 @@ using ConnectionOrders = std::unordered_map<std::string, SourceOrder>;
                                         : order->second);
     }
     return skipped;
+}
+
+using AtomPair = std::pair<std::size_t, std::size_t>;
+
+[[nodiscard]] auto unordered_pair(const std::size_t first, const std::size_t second) -> AtomPair {
+    return {std::min(first, second), std::max(first, second)};
+}
+
+// The metal coordination connections between selected atoms, each pair once, in file order. Unlike
+// a bond, a connection that cannot be placed is skipped without an error or a warning, so that a
+// file reads as it did before coordination was read: a partner that is not selected, that matches
+// several residues, that names an alternate location other than the selected atom's, or that is in
+// a symmetry-related copy, and the connections named in `unresolved`.
+[[nodiscard]] auto coordination_connections(const ::gemmi::Structure& structure,
+                                            const selection::SelectedModel& selected,
+                                            const std::unordered_set<std::string>& unresolved = {})
+    -> std::vector<core::CoordinationBond> {
+    const auto is_coordination = [](const ::gemmi::Connection& connection) {
+        return connection.type == ::gemmi::Connection::MetalC;
+    };
+    auto result = std::vector<core::CoordinationBond>{};
+    if (structure.models.empty() || !std::ranges::any_of(structure.connections, is_coordination)) {
+        return result;
+    }
+
+    const auto residues = ResidueIndex{selected};
+    // A partner that names an alternate location must be that site: gemmi also accepts an atom
+    // without one for any code, which may be a different site from the one named.
+    const auto placed = [&](const PartnerMatch& match, const ::gemmi::AtomAddress& address) {
+        return match.atom && match.residue_count == 1 &&
+               (address.altloc == '\0' || selected.atoms()[*match.atom]->altloc == address.altloc);
+    };
+    auto seen = std::set<AtomPair>{};
+    for (const auto& connection : structure.connections) {
+        if (!is_coordination(connection) || connection.asu == ::gemmi::Asu::Different ||
+            unresolved.contains(connection.name)) {
+            continue;
+        }
+        const auto first = match_partner(residues, selected, connection.partner1);
+        const auto second = match_partner(residues, selected, connection.partner2);
+        if (!placed(first, connection.partner1) || !placed(second, connection.partner2) ||
+            *first.atom == *second.atom) {
+            continue;
+        }
+        if (seen.insert(unordered_pair(*first.atom, *second.atom)).second) {
+            result.emplace_back(*first.atom, *second.atom);
+        }
+    }
+    return result;
+}
+
+// The mmCIF metalc connections with a partner that gemmi locates by its label address without a
+// label sequence number, while the selection has not exactly one residue of that label chain and
+// component. Gemmi uses the author address only when both its chain and sequence number columns
+// are present; otherwise it takes the label address, and without a sequence number that is the
+// first residue of the label chain (waters share a label chain and have no label sequence number),
+// so the residue the file means is not known.
+[[nodiscard]] auto unresolved_coordination(::gemmi::cif::Block& block,
+                                           const selection::SelectedModel& selected)
+    -> std::unordered_set<std::string> {
+    auto result = std::unordered_set<std::string>{};
+    auto rows = block.find("_struct_conn.",
+                           {"id", "conn_type_id", "?ptnr1_auth_asym_id", "?ptnr1_auth_seq_id",
+                            "?ptnr1_label_asym_id", "?ptnr1_label_comp_id", "?ptnr1_label_seq_id",
+                            "?ptnr2_auth_asym_id", "?ptnr2_auth_seq_id", "?ptnr2_label_asym_id",
+                            "?ptnr2_label_comp_id", "?ptnr2_label_seq_id"});
+    for (const auto row : rows) {
+        if (::gemmi::to_lower(row.str(1)) != "metalc") {
+            continue;
+        }
+        for (const auto offset : {2, 7}) {
+            // As in gemmi: has() is whether the column is present, has2() also that the value is
+            // not null (. or ?).
+            const auto by_author = row.has(offset) && row.has(offset + 1);
+            if (by_author || !row.has2(offset + 2) || !row.has2(offset + 3) ||
+                row.has2(offset + 4)) {
+                continue;
+            }
+            const auto chain = row.str(offset + 2);
+            const auto component = row.str(offset + 3);
+            const auto matches = std::ranges::count_if(
+                selected.residues(), [&](const selection::SelectedResidue& residue) {
+                    return residue.residue->subchain == chain &&
+                           residue.component_name == component;
+                });
+            if (matches != 1) {
+                result.insert(row.str(0));
+            }
+        }
+    }
+    return result;
+}
+
+// The coordination bonds whose pair no bond joins: where the file also gives a bond for the pair,
+// or a template or the dictionary does, the bond is kept and the coordination is not.
+[[nodiscard]] auto without_bonded_pairs(std::vector<core::CoordinationBond> coordination,
+                                        const std::span<const core::Bond> bonds)
+    -> std::vector<core::CoordinationBond> {
+    if (coordination.empty()) {
+        return coordination;
+    }
+    // A structure has many bonds and few coordination bonds, so index the latter.
+    auto pairs = std::set<AtomPair>{};
+    for (const auto& link : coordination) {
+        pairs.insert(unordered_pair(link.first_atom_index(), link.second_atom_index()));
+    }
+    auto bonded = std::set<AtomPair>{};
+    for (const auto& bond : bonds) {
+        const auto pair = unordered_pair(bond.first_atom_index(), bond.second_atom_index());
+        if (pairs.contains(pair)) {
+            bonded.insert(pair);
+        }
+    }
+    std::erase_if(coordination, [&](const core::CoordinationBond& link) {
+        return bonded.contains(unordered_pair(link.first_atom_index(), link.second_atom_index()));
+    });
+    return coordination;
 }
 
 // Whether two residues can be linked in a polymer of the given kind: both have templates of that
@@ -638,7 +757,8 @@ auto explicit_pdb(const ::gemmi::Structure& structure, const selection::Selected
     return {.bonds = result.take(),
             .orders = ExplicitBondOrders::connectivity_only,
             .skipped_symmetry_connections = skipped,
-            .unknown_order_indices = std::move(unknown)};
+            .unknown_order_indices = std::move(unknown),
+            .coordination_bonds = coordination_connections(structure, model)};
 }
 
 auto explicit_mmcif(const ::gemmi::Structure& structure, ::gemmi::cif::Block& block,
@@ -716,7 +836,9 @@ auto explicit_mmcif(const ::gemmi::Structure& structure, ::gemmi::cif::Block& bl
     return {.bonds = result.take(),
             .skipped_symmetry_connections = skipped,
             .aromatic_bonds = result.aromatic_bonds(),
-            .components_with_bond_rows = std::move(components_with_bond_rows)};
+            .components_with_bond_rows = std::move(components_with_bond_rows),
+            .coordination_bonds =
+                coordination_connections(structure, model, unresolved_coordination(block, model))};
 }
 
 auto symmetry_connections_issue(const std::size_t count) -> ImportIssue {
@@ -751,9 +873,13 @@ auto assign(const selection::SelectedModel& model, const BondStrategy strategy,
         }
         return result;
     }
-    case BondStrategy::explicit_bonds:
+    case BondStrategy::explicit_bonds: {
+        auto coordination = without_bonded_pairs(std::move(explicit_bonds.coordination_bonds),
+                                                 explicit_bonds.bonds);
         return {.bonds = std::move(explicit_bonds.bonds),
-                .unknown_order_indices = std::move(explicit_bonds.unknown_order_indices)};
+                .unknown_order_indices = std::move(explicit_bonds.unknown_order_indices),
+                .coordination_bonds = std::move(coordination)};
+    }
     case BondStrategy::hybrid: {
         // The first source to define a pair sets its order. Bonds with source orders (mmCIF) come
         // first and keep their place in the record; explicit_mmcif() has given the component bonds
@@ -794,6 +920,8 @@ auto assign(const selection::SelectedModel& model, const BondStrategy strategy,
             bonds.add(bond.first_atom_index(), bond.second_atom_index(), bond.order());
         }
         result.bonds = bonds.take();
+        result.coordination_bonds =
+            without_bonded_pairs(std::move(explicit_bonds.coordination_bonds), result.bonds);
         return result;
     }
     }

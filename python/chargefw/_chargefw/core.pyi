@@ -15,5 +15,6 @@ def _make_molecule(
     atom_names: Sequence[str],
     conformer_names: Sequence[str],
     name: str,
+    coordination_bonds: NDArray[np.int64],
 ) -> _NativeMolecule: ...
 def _elements() -> list[ElementPayload]: ...

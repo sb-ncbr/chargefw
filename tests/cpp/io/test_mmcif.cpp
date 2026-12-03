@@ -648,6 +648,182 @@ LIG C1 N1 SING
           chargefw::io::SourceComponentInstance{"LIG", {1}});
 }
 
+TEST_CASE("mmCIF input reads metal coordination apart from bonds", "[io][mmcif]") {
+    // Atoms S1 0, ZN 1, S2 2. The PDB test checks a structure whose atoms the reader reorders.
+    const auto atoms = atom_site_header("coordination") + R"cif(
+HETATM 1 S S1 . LIG A 1 ? 0 0 0 1 20 0 1 LIG A S1 1
+HETATM 2 Zn ZN . ZN B 2 ? 1 2 0 1 20 2 2 ZN B ZN 1
+HETATM 3 S S2 . LIG A 3 ? 2 0 0 1 20 0 3 LIG A S2 1
+#
+loop_
+_struct_conn.id
+_struct_conn.conn_type_id
+_struct_conn.ptnr1_label_asym_id
+_struct_conn.ptnr1_label_comp_id
+_struct_conn.ptnr1_label_seq_id
+_struct_conn.ptnr1_label_atom_id
+_struct_conn.ptnr1_symmetry
+_struct_conn.ptnr2_label_asym_id
+_struct_conn.ptnr2_label_comp_id
+_struct_conn.ptnr2_label_seq_id
+_struct_conn.ptnr2_label_atom_id
+_struct_conn.ptnr2_symmetry
+)cif";
+    const auto read = [&](const std::string_view rows, const io::BondStrategy strategy) {
+        std::istringstream input{atoms + std::string{rows} + "#\n"};
+        auto record = io::MmcifReader{input, {}, {.bonds = strategy}}.next();
+        REQUIRE(record.has_value());
+        return std::move(*record);
+    };
+
+    // The same pair given twice, a partner in a symmetry-related copy, and a partner that is not in
+    // the file: one coordination bond, in file atom order, and no warning.
+    const auto record = read("metalc1 metalc B ZN 2 ZN 1_555 A LIG 3 S2 1_555\n"
+                             "metalc2 metalc A LIG 3 S2 1_555 B ZN 2 ZN 1_555\n"
+                             "metalc3 metalc B ZN 2 ZN 1_555 A LIG 1 S1 2_555\n"
+                             "metalc4 metalc B ZN 2 ZN 1_555 A LIG 3 S9 1_555\n",
+                             io::BondStrategy::explicit_bonds);
+    REQUIRE(record.molecule.atom_count() == 3);
+    CHECK(record.molecule.atom(1).name() == "ZN");
+    REQUIRE(record.molecule.coordination_bond_count() == 1);
+    CHECK(record.molecule.coordination_bonds()[0] == chargefw::core::CoordinationBond{1, 2});
+    CHECK(record.molecule.bond_count() == 0);
+    CHECK(record.import_warnings.empty());
+
+    // Only the strategies that read the file's connections read coordination.
+    const auto row = std::string_view{"metalc1 metalc B ZN 2 ZN 1_555 A LIG 3 S2 1_555\n"};
+    CHECK(read(row, io::BondStrategy::hybrid).molecule.coordination_bond_count() == 1);
+    CHECK(read(row, io::BondStrategy::templates).molecule.coordination_bond_count() == 0);
+    CHECK(read(row, io::BondStrategy::none).molecule.coordination_bond_count() == 0);
+
+    // A pair that the file also links covalently stays a bond and is not coordination.
+    const auto covalent = read("covale1 covale B ZN 2 ZN 1_555 A LIG 1 S1 1_555\n"
+                               "metalc1 metalc B ZN 2 ZN 1_555 A LIG 1 S1 1_555\n",
+                               io::BondStrategy::explicit_bonds);
+    REQUIRE(covalent.molecule.bond_count() == 1);
+    CHECK(covalent.molecule.bond(0) == chargefw::core::Bond{1, 0});
+    CHECK(covalent.molecule.coordination_bond_count() == 0);
+}
+
+TEST_CASE("mmCIF coordination needs a partner that names one selected site", "[io][mmcif]") {
+    const auto connection_header = std::string{R"cif(loop_
+_struct_conn.id
+_struct_conn.conn_type_id
+_struct_conn.ptnr1_label_asym_id
+_struct_conn.ptnr1_label_comp_id
+_struct_conn.ptnr1_label_seq_id
+_struct_conn.ptnr1_label_atom_id
+_struct_conn.ptnr2_label_asym_id
+_struct_conn.ptnr2_label_comp_id
+_struct_conn.ptnr2_label_seq_id
+_struct_conn.ptnr2_label_atom_id
+)cif"};
+    const auto read = [](const std::string& text, const io::StructureOptions& options) {
+        std::istringstream input{text};
+        auto record = io::MmcifReader{input, {}, options}.next();
+        REQUIRE(record.has_value());
+        return std::move(*record);
+    };
+
+    // Two waters share label chain W and have no label sequence number. A partner named only by
+    // label is either of them, so the row gives no coordination; with author numbers it is one.
+    const auto waters = atom_site_header("waters") + R"cif(
+HETATM 1 Zn ZN . ZN B 1 ? 0 0 0 1 20 2 1 ZN B ZN 1
+HETATM 2 O O . HOH W . ? 2 0 0 1 20 0 5 HOH W O 1
+HETATM 3 O O . HOH W . ? 0 2 0 1 20 0 6 HOH W O 1
+#
+)cif";
+    const auto label_only =
+        read(waters + connection_header + "metalc1 metalc B ZN 1 ZN W HOH . O\n#\n",
+             {.bonds = io::BondStrategy::explicit_bonds});
+    CHECK(label_only.molecule.coordination_bond_count() == 0);
+    CHECK(label_only.import_warnings.empty());
+    const auto author = read(waters + R"cif(loop_
+_struct_conn.id
+_struct_conn.conn_type_id
+_struct_conn.ptnr1_auth_asym_id
+_struct_conn.ptnr1_label_comp_id
+_struct_conn.ptnr1_auth_seq_id
+_struct_conn.ptnr1_label_atom_id
+_struct_conn.ptnr2_auth_asym_id
+_struct_conn.ptnr2_label_comp_id
+_struct_conn.ptnr2_auth_seq_id
+_struct_conn.ptnr2_label_atom_id
+metalc1 metalc B ZN 1 ZN W HOH 6 O
+#
+)cif",
+                             {.bonds = io::BondStrategy::explicit_bonds});
+    REQUIRE(author.molecule.coordination_bond_count() == 1);
+    CHECK(author.molecule.coordination_bonds()[0] == chargefw::core::CoordinationBond{0, 2});
+    // An author sequence number without the author chain is not an author address: gemmi falls
+    // back to the label address, which is either water again.
+    const auto author_number_only = read(waters + R"cif(loop_
+_struct_conn.id
+_struct_conn.conn_type_id
+_struct_conn.ptnr1_label_asym_id
+_struct_conn.ptnr1_label_comp_id
+_struct_conn.ptnr1_label_seq_id
+_struct_conn.ptnr1_label_atom_id
+_struct_conn.ptnr2_label_asym_id
+_struct_conn.ptnr2_label_comp_id
+_struct_conn.ptnr2_label_seq_id
+_struct_conn.ptnr2_auth_seq_id
+_struct_conn.ptnr2_label_atom_id
+metalc1 metalc B ZN 1 ZN W HOH . 6 O
+#
+)cif",
+                                         {.bonds = io::BondStrategy::explicit_bonds});
+    CHECK(author_number_only.molecule.coordination_bond_count() == 0);
+
+    // The reader keeps the first of two alternate sites of O1, the one without a code. A row that
+    // names site B means the site that was left out.
+    const auto alternates = atom_site_header("alternates") + R"cif(
+HETATM 1 Zn ZN . ZN B 1 ? 0 0 0 1 20 2 1 ZN B ZN 1
+HETATM 2 O O1 . LIG A 1 ? 2 0 0 0.5 20 0 1 LIG A O1 1
+HETATM 3 O O1 B LIG A 1 ? 0 2 0 0.5 20 0 1 LIG A O1 1
+#
+loop_
+_struct_conn.id
+_struct_conn.conn_type_id
+_struct_conn.ptnr1_label_asym_id
+_struct_conn.ptnr1_label_comp_id
+_struct_conn.ptnr1_label_seq_id
+_struct_conn.ptnr1_label_atom_id
+_struct_conn.ptnr2_label_asym_id
+_struct_conn.ptnr2_label_comp_id
+_struct_conn.ptnr2_label_seq_id
+_struct_conn.ptnr2_label_atom_id
+_struct_conn.pdbx_ptnr2_label_alt_id
+)cif";
+    const auto named_b = read(alternates + "metalc1 metalc B ZN 1 ZN A LIG 1 O1 B\n#\n",
+                              {.bonds = io::BondStrategy::explicit_bonds});
+    REQUIRE(named_b.molecule.atom_count() == 2);
+    CHECK(named_b.molecule.coordination_bond_count() == 0);
+    const auto unnamed = read(alternates + "metalc1 metalc B ZN 1 ZN A LIG 1 O1 .\n#\n",
+                              {.bonds = io::BondStrategy::explicit_bonds});
+    CHECK(unnamed.molecule.coordination_bond_count() == 1);
+
+    // A template bond wins under hybrid, and a partner the selection leaves out gives nothing.
+    const auto alanine = atom_site_header("alanine") + R"cif(
+ATOM 1 N N . ALA A 1 ? 0 0 0 1 20 0 1 ALA A N 1
+ATOM 2 C CA . ALA A 1 ? 1.46 0 0 1 20 0 1 ALA A CA 1
+HETATM 3 Zn ZN . ZN B 2 ? -2 0 0 1 20 2 2 ZN B ZN 1
+#
+)cif" + connection_header +
+                         "metalc1 metalc B ZN 2 ZN A ALA 1 N\n"
+                         "metalc2 metalc A ALA 1 N A ALA 1 CA\n#\n";
+    CHECK(read(alanine, {.bonds = io::BondStrategy::explicit_bonds})
+              .molecule.coordination_bond_count() == 2);
+    const auto hybrid = read(alanine, {.bonds = io::BondStrategy::hybrid});
+    REQUIRE(hybrid.molecule.coordination_bond_count() == 1);
+    CHECK(hybrid.molecule.coordination_bonds()[0] == chargefw::core::CoordinationBond{2, 0});
+    const auto polymers = read(alanine, {.selection = io::RecordSelection::polymers,
+                                         .bonds = io::BondStrategy::explicit_bonds});
+    REQUIRE(polymers.molecule.atom_count() == 2);
+    REQUIRE(polymers.molecule.coordination_bond_count() == 1);
+    CHECK(polymers.molecule.coordination_bonds()[0] == chargefw::core::CoordinationBond{0, 1});
+}
+
 TEST_CASE("mmCIF input rejects incompatible conformer atom sequences", "[io][mmcif]") {
     const auto incompatible_input = atom_site_header("incompatible") + R"cif(
 HETATM 1 C C1 . LIG A 1 ? 0.0 0.0 0.0 1.0 20.0 0 1 LIG A C1 1

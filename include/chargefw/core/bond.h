@@ -36,4 +36,21 @@ class Bond {
     BondOrder order_;
 };
 
+// A link that the input records as metal coordination, such as an mmCIF _struct_conn row of type
+// metalc. It has no bond order and is not one of the molecule's bonds: atom types, methods, and
+// writers that use bonds do not see it.
+class CoordinationBond {
+  public:
+    explicit CoordinationBond(std::size_t first_atom_index, std::size_t second_atom_index);
+
+    [[nodiscard]] auto first_atom_index() const noexcept -> std::size_t;
+    [[nodiscard]] auto second_atom_index() const noexcept -> std::size_t;
+
+    [[nodiscard]] auto operator==(const CoordinationBond&) const -> bool = default;
+
+  private:
+    std::size_t first_atom_index_;
+    std::size_t second_atom_index_;
+};
+
 } // namespace chargefw::core

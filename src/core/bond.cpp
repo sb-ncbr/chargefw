@@ -58,4 +58,20 @@ auto Bond::order() const noexcept -> BondOrder {
     return order_;
 }
 
+CoordinationBond::CoordinationBond(const std::size_t first_atom_index,
+                                   const std::size_t second_atom_index)
+    : first_atom_index_{first_atom_index}, second_atom_index_{second_atom_index} {
+    if (first_atom_index_ == second_atom_index_) {
+        throw std::invalid_argument{"coordination bond endpoints must refer to different atoms"};
+    }
+}
+
+auto CoordinationBond::first_atom_index() const noexcept -> std::size_t {
+    return first_atom_index_;
+}
+
+auto CoordinationBond::second_atom_index() const noexcept -> std::size_t {
+    return second_atom_index_;
+}
+
 } // namespace chargefw::core

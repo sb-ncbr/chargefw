@@ -196,6 +196,7 @@ def _molecule(payload: _native_io.MoleculePayload) -> Molecule:
         atomic_numbers=payload["atomic_numbers"],
         formal_charges=payload["formal_charges"],
         bonds=payload["bonds"],
+        coordination_bonds=payload["coordination_bonds"],
         coordinates=coordinates,
         name=payload["name"],
         atom_names=payload["atom_names"],

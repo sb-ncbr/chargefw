@@ -307,8 +307,9 @@ Crystal structure files can describe bonds to symmetry-related copies of the lis
 whose partners have different symmetry codes (`_struct_conn.ptnr1_symmetry` and `ptnr2_symmetry` in
 mmCIF, the symmetry columns of `LINK` and `SSBOND` in PDB). ChargeFW does not build those copies, so
 `explicit` and `hybrid` leave such connections out; the calculation covers only the atoms in the file.
-When both partner atoms are among the selected atoms, which would otherwise have been bonded wrongly,
-the record receives a `symmetry_connections_ignored` warning.
+When both partner atoms of such a bond are among the selected atoms, which would otherwise have been
+bonded wrongly, the record receives a `symmetry_connections_ignored` warning. Metal coordination to a
+symmetry-related copy is left out without a warning (see [Metal coordination](#metal-coordination)).
 
 With any strategy other than `none`, a record in which some residue of two or more atoms has an atom
 without bonds receives one `unbonded_residue_atoms` warning. It counts these atoms and residues and
@@ -358,6 +359,27 @@ histidines different bonds. Under `hybrid`, a row for a bond that the residue's 
 therefore read for its two atoms only, and the template gives the order. To give a residue other
 bond orders than its template's, use a residue name without a template, for which the file's rows
 give every bond.
+
+### Metal coordination
+
+With `explicit` and `hybrid`, ChargeFW also reads the metal coordination that the file records: mmCIF
+`_struct_conn` connections of type `metalc`, and PDB `LINK` records in which one partner is a metal
+atom. It keeps them apart from the bonds, as the molecule's coordination bonds, each pair once. They do
+not change the bonds, the atom types, or any calculation result: no method uses them in this version.
+In Python, `molecule.coordination_bonds` lists them.
+
+ChargeFW does not infer coordination from distances. A coordination record is left out, without a
+warning, when a partner atom is missing or not selected, when it names an alternate location that was
+not selected, when its residue labels match more than one selected residue, or when the partners are
+in different symmetry-related copies. An mmCIF partner given only by label chain and component, with
+no author or label residue number, matches every such residue; waters in one label chain are an
+example. A pair that the file, a residue template, or the component dictionary also bonds is a bond,
+not coordination.
+
+To keep the coordination records in a file you write, add the charges to the input structure
+([`--annotate-mmcif` or `chargefw.io.annotate()`](#charges-added-to-the-input-structure)), which keeps
+the input's `_struct_conn` rows. The result blocks that ChargeFW writes as mmCIF contain no `metalc`
+connections, so reading such a file again gives no coordination bonds.
 
 ## Charge output
 

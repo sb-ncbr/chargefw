@@ -61,7 +61,7 @@ auto sequence_strings(const nb::sequence& values, const std::size_t expected_siz
 auto make_molecule(const integer_array_1d& atomic_numbers, const integer_array_1d& formal_charges,
                    const integer_array_2d& bonds, const coordinate_array& coordinates,
                    const nb::sequence& atom_names, const nb::sequence& conformer_names,
-                   std::string name) -> core::Molecule {
+                   std::string name, const integer_array_2d& coordination_bonds) -> core::Molecule {
     const auto atom_count = static_cast<std::size_t>(atomic_numbers.shape(0));
 
     if (formal_charges.shape(0) != atomic_numbers.shape(0)) {
@@ -69,6 +69,9 @@ auto make_molecule(const integer_array_1d& atomic_numbers, const integer_array_1
     }
     if (bonds.shape(1) != 3) {
         throw std::invalid_argument{"bonds must have three columns"};
+    }
+    if (coordination_bonds.shape(1) != 2) {
+        throw std::invalid_argument{"coordination bonds must have two columns"};
     }
     if (coordinates.shape(1) != atom_count || coordinates.shape(2) != 3) {
         throw std::invalid_argument{"coordinate shape does not match the molecule"};
@@ -99,6 +102,16 @@ auto make_molecule(const integer_array_1d& atomic_numbers, const integer_array_1
             core::bond_order_from_value(checked_int(bonds.data()[offset + 2], "bond order")));
     }
 
+    const auto coordination_count = static_cast<std::size_t>(coordination_bonds.shape(0));
+    std::vector<core::CoordinationBond> native_coordination;
+    native_coordination.reserve(coordination_count);
+    for (std::size_t index = 0; index < coordination_count; ++index) {
+        const auto offset = index * 2;
+        native_coordination.emplace_back(
+            checked_index(coordination_bonds.data()[offset], "first coordination atom index"),
+            checked_index(coordination_bonds.data()[offset + 1], "second coordination atom index"));
+    }
+
     std::vector<core::Conformer> conformers;
     conformers.reserve(conformer_count);
     for (std::size_t conformer_index = 0; conformer_index < conformer_count; ++conformer_index) {
@@ -117,7 +130,7 @@ auto make_molecule(const integer_array_1d& atomic_numbers, const integer_array_1
     }
 
     return core::Molecule{std::move(atoms), std::move(native_bonds), std::move(conformers),
-                          std::move(name)};
+                          std::move(name), std::move(native_coordination)};
 }
 
 // Groups above 18 place f-block elements in an extended layout; Python reports them without a
@@ -144,7 +157,8 @@ void bind_core(nb::module_& module) {
     [[maybe_unused]] auto native_molecule = nb::class_<core::Molecule>(module, "_NativeMolecule");
     module.def("_make_molecule", &make_molecule, nb::arg("atomic_numbers"),
                nb::arg("formal_charges"), nb::arg("bonds"), nb::arg("coordinates"),
-               nb::arg("atom_names"), nb::arg("conformer_names"), nb::arg("name"));
+               nb::arg("atom_names"), nb::arg("conformer_names"), nb::arg("name"),
+               nb::arg("coordination_bonds"));
     module.def("_elements", &element_payloads);
 }
 

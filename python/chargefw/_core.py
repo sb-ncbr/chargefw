@@ -141,6 +141,7 @@ class Molecule:
         "_atomic_numbers",
         "_formal_charges",
         "_bonds",
+        "_coordination_bonds",
         "_coordinates",
         "_name",
         "_atom_names",
@@ -155,6 +156,7 @@ class Molecule:
     _atomic_numbers: NDArray[np.int64]
     _formal_charges: NDArray[np.int64]
     _bonds: NDArray[np.int64]
+    _coordination_bonds: NDArray[np.int64]
     _coordinates: NDArray[np.float64]
     _name: str
     _atom_names: tuple[str, ...]
@@ -179,6 +181,7 @@ class Molecule:
         record_index: int = 0,
         record_id: PortableId | None = None,
         atom_ids: Iterable[PortableId] | None = None,
+        coordination_bonds: Any = None,
     ) -> None:
         if not isinstance(name, str):
             raise TypeError("name must be a string")
@@ -212,6 +215,20 @@ class Molecule:
             if np.any((bond_array[:, 2] < 1) | (bond_array[:, 2] > 3)):
                 raise ValueError("bond orders must be 1, 2, or 3")
 
+        if coordination_bonds is None:
+            coordination_array = np.empty((0, 2), dtype=np.int64)
+        else:
+            coordination_array = as_integer_array(
+                coordination_bonds, "coordination_bonds", 2, empty_1d_shape=(0, 2)
+            )
+            if coordination_array.shape[1] != 2:
+                raise ValueError("coordination_bonds must have shape (C, 2)")
+        if len(coordination_array) != 0:
+            if np.any((coordination_array < 0) | (coordination_array >= atom_count)):
+                raise ValueError("coordination bond atom indices must be within the molecule")
+            if np.any(coordination_array[:, 0] == coordination_array[:, 1]):
+                raise ValueError("coordination bond endpoints must refer to different atoms")
+
         coordinate_values = as_coordinates(coordinates, atom_count)
         atom_name_values = as_names(atom_names, atom_count, "atom_names")
         conformer_count = coordinate_values.shape[0]
@@ -226,11 +243,13 @@ class Molecule:
         atomic = immutable_array(atomic)
         formal = immutable_array(formal)
         bond_array = immutable_array(bond_array)
+        coordination_array = immutable_array(coordination_array)
         coordinate_values = immutable_array(coordinate_values)
 
         object.__setattr__(self, "_atomic_numbers", atomic)
         object.__setattr__(self, "_formal_charges", formal)
         object.__setattr__(self, "_bonds", bond_array)
+        object.__setattr__(self, "_coordination_bonds", coordination_array)
         object.__setattr__(self, "_coordinates", coordinate_values)
         object.__setattr__(self, "_name", name)
         object.__setattr__(self, "_atom_names", atom_name_values)
@@ -250,6 +269,7 @@ class Molecule:
                 atom_name_values,
                 conformer_name_values,
                 name,
+                coordination_array,
             ),
         )
 
@@ -277,6 +297,16 @@ class Molecule:
         """
 
         return self._bonds.view()
+
+    @property
+    def coordination_bonds(self) -> NDArray[np.int64]:
+        """Read-only int64 array of shape (coordination_bond_count, 2).
+
+        Rows contain the zero-based indices of two atoms whose link the input records as metal
+        coordination. They are not among ``bonds``.
+        """
+
+        return self._coordination_bonds.view()
 
     @property
     def coordinates(self) -> NDArray[np.float64]:
@@ -336,6 +366,10 @@ class Molecule:
     @property
     def bond_count(self) -> int:
         return len(self._bonds)
+
+    @property
+    def coordination_bond_count(self) -> int:
+        return len(self._coordination_bonds)
 
     @property
     def conformer_count(self) -> int:

@@ -51,14 +51,41 @@ struct BondKeyHash {
     }
 };
 
-auto validate_no_duplicate_bonds(const std::vector<Bond>& bonds) -> void {
+template <typename Link> [[nodiscard]] auto bond_key(const Link& link) noexcept -> BondKey {
+    return {.first = std::min(link.first_atom_index(), link.second_atom_index()),
+            .second = std::max(link.first_atom_index(), link.second_atom_index())};
+}
+
+[[nodiscard]] auto validate_no_duplicate_bonds(const std::vector<Bond>& bonds)
+    -> std::unordered_set<BondKey, BondKeyHash> {
     auto seen = std::unordered_set<BondKey, BondKeyHash>{};
     seen.reserve(bonds.size());
     for (const auto& bond : bonds) {
-        const auto first = std::min(bond.first_atom_index(), bond.second_atom_index());
-        const auto second = std::max(bond.first_atom_index(), bond.second_atom_index());
-        if (!seen.emplace(first, second).second) {
+        if (!seen.insert(bond_key(bond)).second) {
             throw std::invalid_argument{"molecule contains duplicate bonds"};
+        }
+    }
+    return seen;
+}
+
+auto validate_coordination_bonds(const std::vector<Atom>& atoms,
+                                 const std::vector<CoordinationBond>& coordination_bonds,
+                                 const std::unordered_set<BondKey, BondKeyHash>& bond_keys)
+    -> void {
+    const auto atom_count = atoms.size();
+    auto seen = std::unordered_set<BondKey, BondKeyHash>{};
+    seen.reserve(coordination_bonds.size());
+    for (const auto& link : coordination_bonds) {
+        if (link.first_atom_index() >= atom_count || link.second_atom_index() >= atom_count) {
+            throw std::invalid_argument{
+                "coordination bond refers to an atom index outside the molecule"};
+        }
+        const auto key = bond_key(link);
+        if (!seen.insert(key).second) {
+            throw std::invalid_argument{"molecule contains duplicate coordination bonds"};
+        }
+        if (bond_keys.contains(key)) {
+            throw std::invalid_argument{"coordination bond joins atoms that a bond already joins"};
         }
     }
 }
@@ -66,12 +93,14 @@ auto validate_no_duplicate_bonds(const std::vector<Bond>& bonds) -> void {
 } // namespace
 
 Molecule::Molecule(std::vector<Atom> atoms, std::vector<Bond> bonds,
-                   std::vector<Conformer> conformers, std::string name)
+                   std::vector<Conformer> conformers, std::string name,
+                   std::vector<CoordinationBond> coordination_bonds)
     : atoms_{std::move(atoms)}, bonds_{std::move(bonds)}, conformers_{std::move(conformers)},
-      name_{std::move(name)} {
+      name_{std::move(name)}, coordination_bonds_{std::move(coordination_bonds)} {
     validate_conformers(atoms_, conformers_);
     validate_bond_atom_indices(atoms_, bonds_);
-    validate_no_duplicate_bonds(bonds_);
+    const auto bond_keys = validate_no_duplicate_bonds(bonds_);
+    validate_coordination_bonds(atoms_, coordination_bonds_, bond_keys);
 }
 
 auto Molecule::name() const noexcept -> std::string_view {
@@ -90,6 +119,10 @@ auto Molecule::conformers() const noexcept -> std::span<const Conformer> {
     return conformers_;
 }
 
+auto Molecule::coordination_bonds() const noexcept -> std::span<const CoordinationBond> {
+    return coordination_bonds_;
+}
+
 auto Molecule::atom_count() const noexcept -> std::size_t {
     return atoms_.size();
 }
@@ -100,6 +133,10 @@ auto Molecule::bond_count() const noexcept -> std::size_t {
 
 auto Molecule::conformer_count() const noexcept -> std::size_t {
     return conformers_.size();
+}
+
+auto Molecule::coordination_bond_count() const noexcept -> std::size_t {
+    return coordination_bonds_.size();
 }
 
 auto Molecule::atom(const std::size_t index) const -> const Atom& {
