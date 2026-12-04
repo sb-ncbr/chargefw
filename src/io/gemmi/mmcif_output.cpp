@@ -38,6 +38,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -372,7 +373,7 @@ struct OutputSiteLabels {
             .label_chain = label_or(labels->label.chain, labels->author.chain, "A"),
             .author_chain = label_or(labels->author.chain, labels->label.chain, "A"),
             .label_sequence = known_or(labels->label.sequence, "."),
-            .author_sequence = known_or(labels->author.sequence, "."),
+            .author_sequence = label_or(labels->author.sequence, labels->label.sequence, "."),
             .entity = known_or(labels->entity, "1"),
             .alternate_location = known_or(labels->alternate_location, "."),
             .insertion_code = known_or(labels->insertion_code, ".")};
@@ -618,7 +619,14 @@ auto append_component_bonds(::gemmi::cif::Block& block, const RecordBonds& bonds
 // Appends the _struct_conn partner columns of one atom, in the order of connection_columns().
 // A refusal is located at the two atoms of the bond.
 auto append_connection_partner(std::vector<std::string>& row, const OutputSiteLabels& site,
-                               const core::IssueLocation& bond_atoms) -> void {
+                               const bool shared_address, const core::IssueLocation& bond_atoms)
+    -> void {
+    if (shared_address) {
+        throw OutputError{OutputErrorKind::unrepresentable,
+                          "mmCIF bond output cannot write a bond to " + residue_description(site) +
+                              ": another residue has the same chain, number, and name",
+                          std::nullopt, bond_atoms};
+    }
     // Readers find a partner by author chain and number, or by label chain and number.
     if (site.author_sequence == "." && site.label_sequence == ".") {
         throw OutputError{OutputErrorKind::unrepresentable,
@@ -645,6 +653,34 @@ auto append_connection_partner(std::vector<std::string>& row, const OutputSiteLa
                 optional(site.author_sequence), "1_555"});
 }
 
+// For each atom, whether another residue has the address that a connection gives its residue:
+// author chain, number, insertion code, and name. Readers cannot tell such residues apart.
+[[nodiscard]] auto shared_addresses(const std::vector<OutputSiteLabels>& labels,
+                                    const std::vector<std::size_t>& residue_of)
+    -> std::vector<bool> {
+    using Address =
+        std::tuple<std::string_view, std::string_view, std::string_view, std::string_view>;
+    const auto address = [&](const std::size_t atom_index) {
+        const auto& site = labels[atom_index];
+        return Address{site.author_chain, site.author_sequence, site.insertion_code,
+                       site.label_residue};
+    };
+    constexpr auto shared = std::numeric_limits<std::size_t>::max();
+    auto residue_at = std::map<Address, std::size_t>{};
+    for (std::size_t atom_index = 0; atom_index < labels.size(); ++atom_index) {
+        const auto [found, added] =
+            residue_at.try_emplace(address(atom_index), residue_of[atom_index]);
+        if (!added && found->second != residue_of[atom_index]) {
+            found->second = shared;
+        }
+    }
+    auto result = std::vector<bool>(labels.size());
+    for (std::size_t atom_index = 0; atom_index < labels.size(); ++atom_index) {
+        result[atom_index] = residue_at.find(address(atom_index))->second == shared;
+    }
+    return result;
+}
+
 [[nodiscard]] auto connection_columns() -> std::vector<std::string> {
     auto columns = std::vector<std::string>{"id", "conn_type_id"};
     for (const auto* partner : {"1", "2"}) {
@@ -659,38 +695,52 @@ auto append_connection_partner(std::vector<std::string>& row, const OutputSiteLa
     return columns;
 }
 
+// Bonds between residues, then the molecule's coordination bonds, which are connections even within
+// one residue. A coordination bond has no order.
 auto append_connections(::gemmi::cif::Block& block, const core::Molecule& molecule,
                         const std::vector<OutputSiteLabels>& labels,
+                        const std::vector<bool>& shared_address,
                         const std::vector<const core::Bond*>& connections) -> void {
-    if (connections.empty()) {
+    if (connections.empty() && molecule.coordination_bond_count() == 0) {
         return;
     }
     const auto columns = connection_columns();
     block.init_loop("_struct_conn.", columns);
     auto rows = block.find("_struct_conn.", columns);
+    const auto append = [&](const std::string_view type, const std::size_t number,
+                            const std::size_t first, const std::size_t second,
+                            const std::string_view order) {
+        auto row = std::vector<std::string>{std::format("{}{}", type, number), std::string{type}};
+        const auto atoms = atom_pair(first, second);
+        append_connection_partner(row, labels[first], shared_address[first], atoms);
+        append_connection_partner(row, labels[second], shared_address[second], atoms);
+        row.emplace_back(order);
+        rows.append_row(row);
+    };
     auto next_covalent_id = std::size_t{1};
     auto next_disulfide_id = std::size_t{1};
     for (const auto* bond : connections) {
         constexpr auto sulfur = 16;
         const auto disulfide = molecule.atom(bond->first_atom_index()).atomic_number() == sulfur &&
                                molecule.atom(bond->second_atom_index()).atomic_number() == sulfur;
-        const auto type = std::string{disulfide ? "disulf" : "covale"};
-        auto row = std::vector<std::string>{
-            type + std::to_string(disulfide ? next_disulfide_id++ : next_covalent_id++), type};
-        const auto bond_atoms = atom_pair(bond->first_atom_index(), bond->second_atom_index());
-        append_connection_partner(row, labels[bond->first_atom_index()], bond_atoms);
-        append_connection_partner(row, labels[bond->second_atom_index()], bond_atoms);
-        row.emplace_back(mmcif_bond_order(bond->order()));
-        rows.append_row(row);
+        append(disulfide ? "disulf" : "covale",
+               disulfide ? next_disulfide_id++ : next_covalent_id++, bond->first_atom_index(),
+               bond->second_atom_index(), mmcif_bond_order(bond->order()));
+    }
+    auto next_coordination_id = std::size_t{1};
+    for (const auto& bond : molecule.coordination_bonds()) {
+        append("metalc", next_coordination_id++, bond.first_atom_index(), bond.second_atom_index(),
+               ".");
     }
 }
 
 // mmCIF describes bonds within a residue in _chem_comp_bond, by residue and atom name, and bonds
-// between residues in _struct_conn. Bonds are topology and use the first conformer's labels.
+// between residues and coordination bonds in _struct_conn. Both are topology and use the first
+// conformer's labels.
 auto append_bonds(::gemmi::cif::Block& block, const ImportedMoleculeRecord& record,
                   const std::vector<std::string>& generated_atom_ids) -> void {
     const auto& molecule = record.molecule;
-    if (molecule.bond_count() == 0) {
+    if (molecule.bond_count() == 0 && molecule.coordination_bond_count() == 0) {
         return;
     }
     auto labels = std::vector<OutputSiteLabels>{};
@@ -698,9 +748,12 @@ auto append_bonds(::gemmi::cif::Block& block, const ImportedMoleculeRecord& reco
     for (std::size_t atom_index = 0; atom_index < molecule.atom_count(); ++atom_index) {
         labels.push_back(output_site_labels(record, generated_atom_ids, 0, atom_index));
     }
-    const auto bonds = record_bonds(molecule, labels, residue_instances(record));
+    const auto residue_of = residue_instances(record);
+    const auto bonds =
+        molecule.bond_count() == 0 ? RecordBonds{} : record_bonds(molecule, labels, residue_of);
     append_component_bonds(block, bonds);
-    append_connections(block, molecule, labels, bonds.connections);
+    append_connections(block, molecule, labels, shared_addresses(labels, residue_of),
+                       bonds.connections);
 }
 
 // What the format can hold of a result that require_results() accepted.

@@ -274,6 +274,25 @@ def test_a_molecule_joined_only_by_coordination_bonds(tmp_path: Path) -> None:
     assert assessment.default_plan is None
 
 
+def test_written_mmcif_reads_back_with_the_same_coordination_bonds(tmp_path: Path) -> None:
+    # No ordinary bond, and the second coordination bond starts at the oxygen.
+    molecule = chargefw.Molecule(
+        [30, 8, 8],
+        formal_charges=[2, -1, -1],
+        coordination_bonds=[[0, 1], [2, 0]],
+        coordinates=[[0, 0, 0], [2.0, 0, 0], [-2.0, 0, 0]],
+    )
+    linked = parameter_set(
+        tmp_path / "linked.json", "sqeqp", [bond("O", "Zn", 0.5, "coordination")], ("O", "Zn")
+    )
+    result = chargefw.calculate(molecule, method="sqeqp", parameter_set=linked)
+    path = tmp_path / "result.cif"
+    chargefw.io.write(path, result, format="mmcif")
+    (read_back,) = chargefw.io.read(path, format="mmcif", bonds="explicit")
+    np.testing.assert_array_equal(read_back.coordination_bonds, molecule.coordination_bonds)
+    assert len(read_back.bonds) == 0
+
+
 def test_fixed_ions_keep_their_coordination_bonds_out(tmp_path: Path) -> None:
     # A water between a magnesium and a calcium ion, with a metalc row for each.
     molecules = chargefw.io.read(CIF_FIXTURES / "coordination.cif", format="mmcif")

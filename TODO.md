@@ -45,4 +45,3 @@ procedures are in [DEVELOPMENT.md](DEVELOPMENT.md) and [RELEASING.md](RELEASING.
   orders and formal charges or the second shell, as a new classifier value. Hydroxyl oxygens of
   carboxylic acids and of alcohols share every first-neighbor type. Whether it is worth adding depends
   on the accuracy finer types can give, which is still to be measured.
-- [ ] Write `metalc` rows to generated mmCIF.
