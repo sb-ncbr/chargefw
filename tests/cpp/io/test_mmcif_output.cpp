@@ -107,7 +107,8 @@ struct LabelledAtom {
 
 // Carbon atoms with mmCIF labels in label chain A, split into the given residue instances.
 auto labelled_record(const std::vector<LabelledAtom>& atoms, std::vector<core::Bond> bonds,
-                     std::vector<io::SourceComponentInstance> components)
+                     std::vector<io::SourceComponentInstance> components,
+                     std::vector<core::CoordinationBond> coordination_bonds = {})
     -> io::ImportedMoleculeRecord {
     auto positions = std::vector<core::Position>{};
     auto sites = std::vector<io::SourceAtomReference>{};
@@ -128,7 +129,9 @@ auto labelled_record(const std::vector<LabelledAtom>& atoms, std::vector<core::B
     auto record = io::ImportedMoleculeRecord{
         .molecule = core::Molecule{std::vector<core::Atom>(atoms.size(), core::Atom{6}),
                                    std::move(bonds),
-                                   {core::Conformer{std::move(positions)}}},
+                                   {core::Conformer{std::move(positions)}},
+                                   {},
+                                   std::move(coordination_bonds)},
         .identity = {.source_name = "input", .record_id = "labelled"}};
     record.import_metadata =
         io::MoleculeImportMetadata{.format = io::MolecularSourceFormat::mmcif,
@@ -255,6 +258,163 @@ TEST_CASE("mmCIF bonds between PDB residues read back unchanged", "[io][mmcif]")
     CHECK(bond_set(round_trip->molecule) == expected);
 }
 
+[[nodiscard]] auto coordination_pairs(const core::Molecule& molecule)
+    -> std::vector<std::pair<std::size_t, std::size_t>> {
+    auto result = std::vector<std::pair<std::size_t, std::size_t>>{};
+    for (const auto& bond : molecule.coordination_bonds()) {
+        result.emplace_back(bond.first_atom_index(), bond.second_atom_index());
+    }
+    return result;
+}
+
+// The id, type and order columns of the block's _struct_conn rows.
+[[nodiscard]] auto connection_rows(const std::string& text)
+    -> std::vector<std::array<std::string, 3>> {
+    auto document = ::gemmi::cif::read_string(text);
+    auto result = std::vector<std::array<std::string, 3>>{};
+    for (const auto row : document.blocks.front().find(
+             "_struct_conn.", {"id", "conn_type_id", "pdbx_value_order"})) {
+        result.push_back({row.str(0), row.str(1), row[2]});
+    }
+    return result;
+}
+
+TEST_CASE("mmCIF coordination bonds read back unchanged", "[io][mmcif]") {
+    // Zinc coordinated by the second of two waters that share a label chain and have no label
+    // sequence number, by a ligand atom whose residue has only a label sequence number, and an
+    // iron coordinated within its own residue. The covalent link puts a bond row before them.
+    auto source = std::istringstream{R"cif(data_coordination
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_alt_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.pdbx_PDB_ins_code
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.occupancy
+_atom_site.B_iso_or_equiv
+_atom_site.pdbx_formal_charge
+_atom_site.auth_seq_id
+_atom_site.auth_comp_id
+_atom_site.auth_asym_id
+_atom_site.auth_atom_id
+_atom_site.pdbx_PDB_model_num
+HETATM 1 S S1 . LIG A 1 ? 0 0 0 1 20 0 . LIG A S1 1
+HETATM 2 C C1 . LIG A 2 ? 0 3 0 1 20 0 2 LIG A C1 1
+HETATM 3 Zn ZN . ZN B 1 ? 2 0 0 1 20 2 1 ZN B ZN 1
+HETATM 4 O O . HOH W . ? 4 0 0 1 20 0 5 HOH W O 1
+HETATM 5 O O . HOH W . ? 2 2 0 1 20 0 6 HOH W O 1
+HETATM 6 Fe FE . MFE C 1 ? 9 0 0 1 20 2 1 MFE C FE 1
+HETATM 7 O O1 . MFE C 1 ? 9 2 0 1 20 0 1 MFE C O1 1
+#
+loop_
+_struct_conn.id
+_struct_conn.conn_type_id
+_struct_conn.ptnr1_label_asym_id
+_struct_conn.ptnr1_label_comp_id
+_struct_conn.ptnr1_label_seq_id
+_struct_conn.ptnr1_label_atom_id
+_struct_conn.ptnr1_auth_asym_id
+_struct_conn.ptnr1_auth_seq_id
+_struct_conn.ptnr2_label_asym_id
+_struct_conn.ptnr2_label_comp_id
+_struct_conn.ptnr2_label_seq_id
+_struct_conn.ptnr2_label_atom_id
+_struct_conn.ptnr2_auth_asym_id
+_struct_conn.ptnr2_auth_seq_id
+metalc1 metalc W HOH . O W 6 B ZN 1 ZN B 1
+covale1 covale A LIG 1 S1 A 1 A LIG 2 C1 A 2
+metalc2 metalc C MFE 1 O1 C 1 C MFE 1 FE C 1
+metalc3 metalc B ZN 1 ZN B 1 A LIG 1 S1 A 1
+#
+)cif"};
+    const auto options = io::StructureOptions{.bonds = io::BondStrategy::explicit_bonds};
+    auto record = io::MmcifReader{source, {}, options}.next();
+    REQUIRE(record.has_value());
+    const auto expected = coordination_pairs(record->molecule);
+    REQUIRE(expected == std::vector<std::pair<std::size_t, std::size_t>>{{4, 2}, {6, 5}, {2, 0}});
+    const auto expected_bonds = bond_set(record->molecule);
+    REQUIRE(expected_bonds.size() == 1);
+    const auto atom_count = record->molecule.atom_count();
+    auto output = std::ostringstream{};
+    io::MmcifWriter{output}.write(calculation_result({std::move(*record)}, formal(atom_count)));
+
+    // The ligand residue without an author number is numbered by its label number, in its atom
+    // and in the connections alike.
+    auto written = ::gemmi::cif::read_string(output.str());
+    auto sites = written.blocks.front().find("_atom_site.", {"label_atom_id", "auth_seq_id"});
+    REQUIRE(sites.length() == atom_count);
+    CHECK(sites[0].str(0) == "S1");
+    CHECK(sites[0].str(1) == "1");
+    auto partners = written.blocks.front().find(
+        "_struct_conn.", {"ptnr1_label_atom_id", "ptnr1_auth_seq_id", "ptnr2_auth_seq_id"});
+    REQUIRE(partners.length() == 4);
+    CHECK(partners[0].str(0) == "S1");
+    CHECK(partners[0].str(1) == "1");
+    CHECK(partners[3].str(2) == "1");
+
+    // One row for each coordination bond, after the bond, without an order.
+    CHECK(connection_rows(output.str()) ==
+          std::vector<std::array<std::string, 3>>{{"covale1", "covale", "sing"},
+                                                  {"metalc1", "metalc", "."},
+                                                  {"metalc2", "metalc", "."},
+                                                  {"metalc3", "metalc", "."}});
+
+    auto input = std::istringstream{output.str()};
+    const auto round_trip = io::MmcifReader{input, {}, options}.next();
+    REQUIRE(round_trip.has_value());
+    CHECK(coordination_pairs(round_trip->molecule) == expected);
+    CHECK(bond_set(round_trip->molecule) == expected_bonds);
+}
+
+TEST_CASE("mmCIF holds the coordination bonds of a molecule without bonds or labels",
+          "[io][mmcif]") {
+    // Generated labels, two conformers and two results: the block states the topology once.
+    const auto record = io::ImportedMoleculeRecord{
+        .molecule =
+            core::Molecule{
+                {core::Atom{8}, core::Atom{30, 2}, core::Atom{8}},
+                {},
+                {core::Conformer{{core::Position{0.0, 0.0, 0.0}, core::Position{2.0, 0.0, 0.0},
+                                  core::Position{4.0, 0.0, 0.0}}},
+                 core::Conformer{{core::Position{0.1, 0.0, 0.0}, core::Position{2.1, 0.0, 0.0},
+                                  core::Position{4.1, 0.0, 0.0}}}},
+                {},
+                {core::CoordinationBond{1, 2}, core::CoordinationBond{0, 1}}},
+        .identity = {.source_name = "input", .record_id = "generated"}};
+    const auto charge_set = [](const std::string& method) {
+        return charges::ChargeSet{
+            method,
+            {{.target = {.molecule_index = 0},
+              .charges = charges::AtomicCharges{std::vector<double>(3, 0.0)}}}};
+    };
+    const auto first = calculation_result({record}, charge_set("first"));
+    const auto second = calculation_result({record}, charge_set("second"));
+    auto output = std::ostringstream{};
+    io::MmcifWriter{output}.write(
+        std::array<const io::ChargeCalculationResult*, 2>{&first, &second});
+
+    CHECK(connection_rows(output.str()) ==
+          std::vector<std::array<std::string, 3>>{{"metalc1", "metalc", "."},
+                                                  {"metalc2", "metalc", "."}});
+    auto document = ::gemmi::cif::read_string(output.str());
+    CHECK_FALSE(document.blocks.front().has_mmcif_category("_chem_comp_bond."));
+
+    auto input = std::istringstream{output.str()};
+    const auto round_trip =
+        io::MmcifReader{input, {}, {.bonds = io::BondStrategy::explicit_bonds}}.next();
+    REQUIRE(round_trip.has_value());
+    CHECK(round_trip->molecule.bond_count() == 0);
+    CHECK(coordination_pairs(round_trip->molecule) ==
+          std::vector<std::pair<std::size_t, std::size_t>>{{1, 2}, {0, 1}});
+}
+
 TEST_CASE("mmCIF bonds of mixed protonation states read back and write again unchanged",
           "[io][mmcif]") {
     struct Residue {
@@ -362,6 +522,15 @@ TEST_CASE("mmCIF bond output rejects bonds that residue definitions cannot expre
         {"bond between residues to an atom with different author and label names",
          labelled_record({{"ALA", "1", "C", "A", "AUTH_C"}, {"ALA", "2", "N"}}, {core::Bond{0, 1}},
                          {{"ALA", {0}}, {"ALA", {1}}})},
+        {"coordination bond to an atom with different author and label names",
+         labelled_record({{"ALA", "1", "C", "A", "AUTH_C"}, {"ALA", "2", "N"}}, {},
+                         {{"ALA", {0}}, {"ALA", {1}}}, {core::CoordinationBond{1, 0}})},
+        {"bond to a residue that shares its chain, number, and name with another",
+         labelled_record({{"LIG", "1", "C"}, {"LIG", "1", "O"}}, {core::Bond{0, 1}},
+                         {{"LIG", {0}}, {"LIG", {1}}})},
+        {"coordination bond to a residue that shares its chain, number, and name with another",
+         labelled_record({{"LIG", "1", "C"}, {"LIG", "1", "O"}}, {}, {{"LIG", {0}}, {"LIG", {1}}},
+                         {core::CoordinationBond{0, 1}})},
     };
     for (const auto& [description, record] : cases) {
         CAPTURE(description);
@@ -374,7 +543,8 @@ TEST_CASE("mmCIF bond output rejects bonds that residue definitions cannot expre
         CHECK(error->molecule_index() == 0);
         CHECK(output.str().empty());
         // Two atoms the writer knows are both named: the two of the same name, the two of the
-        // second ligand that have no bond, and the two of the bond between residues.
+        // second ligand that have no bond, and the two of the bond or coordination bond between
+        // residues.
         if (description != "different orders") {
             const auto first = description == "bond in one residue only" ? 2U : 0U;
             CHECK(error->location().atom_index == first);

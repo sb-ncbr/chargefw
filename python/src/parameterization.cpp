@@ -232,7 +232,8 @@ auto parameter_names(const std::vector<std::string_view>& names) -> std::vector<
 // every atom and bond type that occurs, with the parameter names the method requires.
 auto make_parameter_template_catalog(const nb::sequence& molecules, const std::string& method_id,
                                      const std::string& atom_types, const std::string& bond_types,
-                                     std::string id) -> NativeParameterCatalog {
+                                     std::string id, const bool coordination_bonds)
+    -> NativeParameterCatalog {
     auto copies = std::vector<core::Molecule>{};
     copies.reserve(static_cast<std::size_t>(nb::len(molecules)));
     for (const auto molecule : molecules) {
@@ -244,6 +245,9 @@ auto make_parameter_template_catalog(const nb::sequence& molecules, const std::s
     const auto requirements = method.requirements();
     if (!requirements.requires_parameters()) {
         throw std::invalid_argument{"method '" + method_id + "' has no parameters"};
+    }
+    if (coordination_bonds && !requirements.supports_coordination_bonds) {
+        throw std::invalid_argument{"method '" + method_id + "' does not use coordination bonds"};
     }
     const auto collection = core::MoleculeCollection{std::move(copies)};
     const auto prepared = features::PreparedMoleculeCollection{collection};
@@ -257,7 +261,8 @@ auto make_parameter_template_catalog(const nb::sequence& molecules, const std::s
          .atom = parameter_names(requirements.atom_parameters),
          .bond = parameter_names(requirements.bond_parameters)},
         parameters::atom_classification_kind_from_string(atom_types),
-        parameters::bond_classification_kind_from_string(bond_types), std::move(metadata)));
+        parameters::bond_classification_kind_from_string(bond_types), std::move(metadata),
+        coordination_bonds));
     return NativeParameterCatalog{std::move(parameter_sets)};
 }
 
@@ -303,7 +308,7 @@ void bind_parameterization(nb::module_& module) {
         .def("_exact_derivatives", &NativeEvaluator::exact_derivatives);
     module.def("_make_parameter_template_catalog", &make_parameter_template_catalog,
                nb::arg("molecules"), nb::arg("method_id"), nb::arg("atom_types"),
-               nb::arg("bond_types"), nb::arg("id"));
+               nb::arg("bond_types"), nb::arg("id"), nb::arg("coordination_bonds"));
     module.def("_parameter_values", &parameter_set_values, nb::arg("catalog"), nb::arg("id"));
     module.def("_with_values", &parameter_set_with_values, nb::arg("catalog"), nb::arg("id"),
                nb::arg("values"), nb::arg("new_id"), nb::arg("name"), nb::arg("publication"),

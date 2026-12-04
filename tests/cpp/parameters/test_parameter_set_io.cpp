@@ -285,6 +285,12 @@ TEST_CASE("parameter set rejects malformed JSON", "[parameters][io]") {
                      R"({"element": "H", "classifier": "plain", "type": "*"}], )"
                      R"("bond": {"classifier": "plain", "type": "1"}}, "values": [1.0]}]})"),
         parameters::ParseError, snitch::matchers::with_what_contains{"bond.data[0].key.bond.type"});
+    CHECK_THROWS_MATCHES(
+        load_section(R"("bond": {"names": ["B"], "data": [{"key": {"atoms": [)"
+                     R"({"element": "O", "classifier": "plain", "type": "*"}, )"
+                     R"({"element": "Zn", "classifier": "plain", "type": "*"}], )"
+                     R"("bond": {"classifier": "coordination", "type": "1"}}, "values": [1.0]}]})"),
+        parameters::ParseError, snitch::matchers::with_what_contains{"bond.data[0].key.bond.type"});
 }
 
 TEST_CASE("parameter set rejects content this version does not read", "[parameters][io]") {
@@ -481,6 +487,25 @@ TEST_CASE("parameter set with wildcard keys and priority reads back equal after 
     check_equal_sets(set, round_trip(set));
 }
 
+TEST_CASE("parameter set round trip keeps coordination bond entries", "[parameters][io]") {
+    auto coordination = chargefw::test::plain_bond_key(8, 30);
+    coordination.bond.classification = parameters::BondParameterClassificationKind::coordination;
+    const auto set = parameters::ParameterSet{
+        {.id = "coordinated", .method_id = "test"},
+        {},
+        parameters::AtomParameters{{{.key = chargefw::test::plain_atom_key(0),
+                                     .parameters = {{.name = "A", .value = 1.0}}}}},
+        parameters::BondParameters{
+            {{.key = chargefw::test::plain_bond_key(),
+              .parameters = {{.name = "kappa", .value = 2.0}}},
+             {.key = coordination, .parameters = {{.name = "kappa", .value = 3.0}}}}}};
+
+    const auto loaded = round_trip(set);
+    check_equal_sets(set, loaded);
+    CHECK(loaded.bond().entries()[1].key.bond.classification ==
+          parameters::BondParameterClassificationKind::coordination);
+}
+
 TEST_CASE("parameter sets that the JSON format cannot represent are not written",
           "[parameters][io]") {
     using AtomEntries = std::vector<parameters::AtomParameterEntry>;
@@ -494,6 +519,10 @@ TEST_CASE("parameter sets that the JSON format cannot represent are not written"
     auto bond_with_plain_typed_atom = chargefw::test::plain_bond_key(1, 8);
     bond_with_plain_typed_atom.second_atom = plain_typed_atom;
     auto unknown_element = chargefw::test::plain_atom_key(200);
+    auto typed_coordination = chargefw::test::plain_bond_key(8, 30);
+    typed_coordination.bond.classification =
+        parameters::BondParameterClassificationKind::coordination;
+    typed_coordination.bond.type = "1";
 
     const auto cases = std::vector<std::pair<std::string, std::pair<AtomEntries, BondEntries>>>{
         {"entries with different names",
@@ -502,6 +531,8 @@ TEST_CASE("parameter sets that the JSON format cannot represent are not written"
           {}}},
         {"plain atom key with a type", {{{.key = plain_typed_atom, .parameters = value}}, {}}},
         {"plain bond key with a type", {{}, {{.key = plain_typed_bond, .parameters = value}}}},
+        {"coordination bond key with a type",
+         {{}, {{.key = typed_coordination, .parameters = value}}}},
         {"bond key with an invalid atom key",
          {{}, {{.key = bond_with_plain_typed_atom, .parameters = value}}}},
         {"unknown element", {{{.key = unknown_element, .parameters = value}}, {}}}};

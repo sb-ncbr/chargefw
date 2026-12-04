@@ -201,6 +201,10 @@ auto make_fixed_charge_partition(const core::MoleculeCollection& molecules,
             // NOLINTNEXTLINE(modernize-use-ranges)
             std::iota(target.active_bond_indices.begin(), target.active_bond_indices.end(),
                       std::size_t{0});
+            target.active_coordination_indices.resize(source_molecule.coordination_bond_count());
+            // NOLINTNEXTLINE(modernize-use-ranges)
+            std::iota(target.active_coordination_indices.begin(),
+                      target.active_coordination_indices.end(), std::size_t{0});
             active_molecules.push_back(source_molecule);
             continue;
         }
@@ -238,6 +242,19 @@ auto make_fixed_charge_partition(const core::MoleculeCollection& molecules,
             target.active_bond_indices.push_back(original_bond_index);
         }
 
+        auto active_coordination = std::vector<core::CoordinationBond>{};
+        for (std::size_t original_index = 0;
+             original_index < source_molecule.coordination_bond_count(); ++original_index) {
+            const auto& link = source_molecule.coordination_bonds()[original_index];
+            const auto active_first = original_to_active[link.first_atom_index()];
+            const auto active_second = original_to_active[link.second_atom_index()];
+            if (active_first == no_active_index || active_second == no_active_index) {
+                continue;
+            }
+            active_coordination.emplace_back(active_first, active_second);
+            target.active_coordination_indices.push_back(original_index);
+        }
+
         auto active_conformers = std::vector<core::Conformer>{};
         active_conformers.reserve(source_molecule.conformer_count());
         target.source_positions.reserve(source_molecule.conformer_count());
@@ -257,9 +274,9 @@ auto make_fixed_charge_partition(const core::MoleculeCollection& molecules,
             }
             target.source_positions.push_back(std::move(source_positions));
         }
-        active_molecules.emplace_back(std::move(active_atoms), std::move(active_bonds),
-                                      std::move(active_conformers),
-                                      std::string{source_molecule.name()});
+        active_molecules.emplace_back(
+            std::move(active_atoms), std::move(active_bonds), std::move(active_conformers),
+            std::string{source_molecule.name()}, std::move(active_coordination));
     }
 
     return {core::MoleculeCollection{std::move(active_molecules), std::string{molecules.name()}},

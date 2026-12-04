@@ -24,6 +24,31 @@ struct CalculationMetrics {
     double computation_seconds = 0.0;
 };
 
+// What the calculation did with a coordination bond of the input.
+enum class CoordinationBondUse : std::uint8_t {
+    // A link of the calculation, with the kappa of the parameter entry it matched.
+    used,
+    // The parameter set has no entry that it matches.
+    no_entry,
+    // An atom of it is a fixed ion, which keeps its fixed charge.
+    fixed_ion,
+};
+
+[[nodiscard]] auto to_string(CoordinationBondUse value) -> std::string_view;
+
+struct CoordinationBondRecord {
+    std::size_t molecule_index;
+    // Atom indices in the input molecule.
+    std::size_t first_atom_index;
+    std::size_t second_atom_index;
+    CoordinationBondUse use;
+    // The bond entry it matched and that entry's kappa, when used.
+    std::optional<std::size_t> parameter_entry_index = std::nullopt;
+    std::optional<double> kappa = std::nullopt;
+
+    [[nodiscard]] auto operator==(const CoordinationBondRecord&) const -> bool = default;
+};
+
 // The concrete candidate and execution policy selected by the application-facing facade.
 struct EffectiveCalculation {
     std::string method_id;
@@ -32,6 +57,9 @@ struct EffectiveCalculation {
     ExecutionPolicy execution_policy;
     std::vector<ExecutionIssue> warnings;
     std::optional<FixedIons> fixed_ions{};
+    // Every coordination bond of the input, in molecule and bond order, when the method supports
+    // coordination bonds and the parameter set has entries for them; empty otherwise.
+    std::vector<CoordinationBondRecord> coordination_bonds{};
 };
 
 // Why a calculation gave no charges: the reason a method gave for one of its targets. The message

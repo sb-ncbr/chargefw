@@ -42,6 +42,7 @@ class MoleculePayload(TypedDict):
     atomic_numbers: list[int]
     formal_charges: list[int]
     bonds: list[tuple[int, int, int]]
+    coordination_bonds: list[tuple[int, int]]
     coordinates: list[list[tuple[float, float, float]]]
     name: str
     atom_names: list[str]

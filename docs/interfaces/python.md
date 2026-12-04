@@ -98,9 +98,11 @@ molecule = chargefw.Molecule(
 | `name`, `atom_names`, `conformer_names` | Optional names |
 | `atom_ids` | Optional IDs, strings or 64-bit integers; default the atom positions |
 | `source_name`, `record_index`, `record_id` | Optional record of where the molecule came from |
+| `coordination_bonds` | Optional rows `(first_atom, second_atom)` of shape `(C, 2)`: metal coordination, kept apart from `bonds` (see [Metal coordination](../reference/formats.md#metal-coordination)) |
 
 ChargeFW copies the arrays and checks them: bonds of an atom to itself, repeated bonds, indices out of
-range, non-integer values, and shapes that do not fit are errors. The molecule's arrays are read-only,
+range, non-integer values, and shapes that do not fit are errors. So is a coordination bond between two
+atoms that a bond already joins. The molecule's arrays are read-only,
 and `coordinates` always has the shape `(C, N, 3)`, with `C = 0` when there are none. Coordinates that
 are not finite are kept, but methods that need geometry then reject the molecule.
 

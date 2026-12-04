@@ -112,6 +112,11 @@ charges:
 | SQE+q0 | Its formal charge | Each bonded part of the molecule |
 | SQE+qp | Its parameterized charge, shifted so that each bonded part adds up to its formal charge | Each bonded part of the molecule |
 
+A bonded part here is joined by the bonds and, in a calculation that uses
+[coordination bonds](methods.md#coordination-bonds), by those the parameter set has entries for. A
+fragment contains the coordination bonds between its atoms; one that crosses the edge of the fragment
+is cut, as a bond is.
+
 Each fragment of an SQE+qp calculation starts from these reference charges, as the full calculation
 does. The size of the correction depends on how well the fragments represent the molecule; it is not
 guaranteed to be small.

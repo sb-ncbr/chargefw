@@ -56,6 +56,7 @@ struct MoleculePayload {
     std::vector<int> atomic_numbers;
     std::vector<int> formal_charges;
     std::vector<std::array<std::size_t, 3>> bonds;
+    std::vector<std::array<std::size_t, 2>> coordination_bonds;
     std::vector<std::vector<std::array<double, 3>>> coordinates;
     std::string name;
     std::vector<std::string> atom_names;
@@ -145,6 +146,10 @@ auto make_payload(io::ImportedMoleculeRecord record) -> MoleculePayload {
         result.bonds.push_back({bond.first_atom_index(), bond.second_atom_index(),
                                 core::bond_order_value(bond.order())});
     }
+    result.coordination_bonds.reserve(molecule.coordination_bond_count());
+    for (const auto& link : molecule.coordination_bonds()) {
+        result.coordination_bonds.push_back({link.first_atom_index(), link.second_atom_index()});
+    }
 
     result.coordinates.reserve(molecule.conformer_count());
     result.conformer_names.reserve(molecule.conformer_count());
@@ -172,6 +177,7 @@ auto as_python(const MoleculePayload& payload) -> nb::dict {
     result["atomic_numbers"] = nb::cast(payload.atomic_numbers);
     result["formal_charges"] = nb::cast(payload.formal_charges);
     result["bonds"] = nb::cast(payload.bonds);
+    result["coordination_bonds"] = nb::cast(payload.coordination_bonds);
     result["coordinates"] = nb::cast(payload.coordinates);
     result["name"] = payload.name;
     result["atom_names"] = nb::cast(payload.atom_names);

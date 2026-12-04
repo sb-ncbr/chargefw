@@ -3,6 +3,7 @@
 
 #include "methods/builtin/sqe.h"
 #include "methods/builtin/sqe_system.h"
+#include "methods/coordination_links.h"
 #include "methods/reference_charges.h"
 
 #include <chargefw/core/molecule.h>
@@ -29,8 +30,12 @@ auto sqe_core::parameterized_initial_charges(const CalculationInput& input)
 
     auto initial_charges =
         methods::detail::atom_parameter_values(input.parameters(), "q0", atom_count);
+    // Charge moves along the matched coordination bonds too, so they join bonded parts.
+    const auto coordination =
+        methods::detail::matched_coordination_bonds(molecule, input.parameters().classification());
     return {.values = methods::detail::component_normalized_charges(
-                molecule, input.topology(), std::move(initial_charges), input.target_charge()),
+                molecule, input.topology(), std::move(initial_charges), input.target_charge(),
+                coordination),
             .from_q0 = true};
 }
 

@@ -361,3 +361,47 @@ TEST_CASE("Normal equations reject what they cannot calculate", "[calculation][d
                         std::vector<double>(6, 0.0), std::vector<double>(6, 1.0)),
                     calculation::CalculationFailed);
 }
+
+TEST_CASE("Normal equations cover the coordination bonds that the parameter set matched",
+          "[calculation][derivatives]") {
+    const auto conformer = [](std::vector<core::Position> positions) {
+        return std::vector{core::Conformer{std::move(positions), "m"}};
+    };
+    // A zinc ion coordinated by a water.
+    const auto hydrated = core::Molecule{{core::Atom{8, 0, "O"}, core::Atom{1, 0, "H1"},
+                                          core::Atom{1, 0, "H2"}, core::Atom{30, 2, "ZN"}},
+                                         {core::Bond{0, 1}, core::Bond{0, 2}},
+                                         conformer({{.x = 0.0, .y = 0.0, .z = 0.0},
+                                                    {.x = 0.96, .y = 0.0, .z = 0.0},
+                                                    {.x = -0.24, .y = 0.93, .z = 0.0},
+                                                    {.x = -1.2, .y = -1.6, .z = 0.0}}),
+                                         "hydrated zinc",
+                                         {core::CoordinationBond{3, 0}}};
+    // No bond at all: a zinc ion with a coordination bond to a hydrogen, which no entry matches,
+    // listed before the one to an oxygen, which the Zn-O entry matches.
+    const auto bare =
+        core::Molecule{{core::Atom{30, 2, "ZN"}, core::Atom{1, 0, "H"}, core::Atom{8, -2, "O"}},
+                       {},
+                       conformer({{.x = 0.0, .y = 0.0, .z = 0.0},
+                                  {.x = 1.7, .y = 0.2, .z = 0.0},
+                                  {.x = -0.3, .y = 2.0, .z = 0.1}}),
+                       "zinc oxide",
+                       {core::CoordinationBond{0, 1}, core::CoordinationBond{0, 2}}};
+    const auto parameter_set = chargefw::test::make_sqe_coordination_parameters(
+        "sqeqp", {.hydrogen_width = 0.8, .hydrogen_q0 = 0.1, .oxygen_q0 = -0.3, .kappa = 1.2});
+    const auto assessment =
+        assess(core::MoleculeCollection{std::vector{hydrated, bare}}, parameter_set);
+    REQUIRE(assessment.default_plan() != nullptr);
+
+    const auto result = check_against_differences(assessment, row_values(7, -0.4, 0.15),
+                                                  {1.0, 2.0, 0.5, 1.5, 1.0, 0.7, 1.3});
+
+    // The coordination entry's kappa has a slot of its own, and the charges depend on it.
+    const auto layout =
+        parameterization::parameter_layout(*assessment.default_plan()->parameter_set());
+    const auto slots = layout.size();
+    const auto kappa_slot = slots - 1;
+    CHECK(layout[kappa_slot].scope == parameterization::ParameterScope::bond);
+    CHECK(layout[kappa_slot].entry_index == 1);
+    CHECK(result.gauss_newton[kappa_slot * slots + kappa_slot] > 1e-8);
+}

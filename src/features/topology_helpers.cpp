@@ -52,7 +52,19 @@ auto all_pairs_bond_distances(const TopologyFeatures& topology) -> std::vector<s
 
 auto connected_components(const TopologyFeatures& topology)
     -> std::vector<std::vector<std::size_t>> {
+    return connected_components(topology, {});
+}
+
+auto connected_components(const TopologyFeatures& topology,
+                          const std::span<const core::CoordinationBond> extra_links)
+    -> std::vector<std::vector<std::size_t>> {
     const auto atom_count = topology.molecule().atom_count();
+    auto extra_neighbors =
+        std::vector<std::vector<std::size_t>>(extra_links.empty() ? 0 : atom_count);
+    for (const auto& link : extra_links) {
+        extra_neighbors[link.first_atom_index()].push_back(link.second_atom_index());
+        extra_neighbors[link.second_atom_index()].push_back(link.first_atom_index());
+    }
     auto components = std::vector<std::vector<std::size_t>>{};
     auto visited = std::vector<bool>(atom_count, false);
     auto pending = std::vector<std::size_t>{};
@@ -75,6 +87,14 @@ auto connected_components(const TopologyFeatures& topology)
                 if (!visited[neighbor_index]) {
                     visited[neighbor_index] = true;
                     pending.push_back(neighbor_index);
+                }
+            }
+            if (!extra_neighbors.empty()) {
+                for (const auto neighbor_index : extra_neighbors[atom_index]) {
+                    if (!visited[neighbor_index]) {
+                        visited[neighbor_index] = true;
+                        pending.push_back(neighbor_index);
+                    }
                 }
             }
         }

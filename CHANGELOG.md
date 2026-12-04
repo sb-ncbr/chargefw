@@ -13,6 +13,38 @@
   atoms, including the groups' central carbons, have the type `""`. `make_parameter_template()`
   accepts `atom_types="group"`.
 
+### Coordination bonds
+
+- PDB and mmCIF input read the metal coordination that the file records, mmCIF `_struct_conn` rows
+  of type `metalc` and PDB `LINK` records with a metal partner, under the `explicit` and `hybrid`
+  bond strategies. They are kept apart from the bonds as the molecule's coordination bonds and
+  change neither the bonds nor the atom types. ChargeFW never infers them from distances. A record
+  is skipped without a warning when a partner is missing, not selected, ambiguous, or in a
+  symmetry-related copy, and a pair that a bond already joins stays a bond. In Python,
+  `Molecule(coordination_bonds=...)` and `molecule.coordination_bonds`.
+- SQE, SQE+q0, and SQE+qp move charge along a coordination bond when the parameter set has a bond
+  entry for it with the new bond classifier `coordination` (type `"*"`). Such a bond then counts as
+  a bond for these methods' requirements, and SQE requires each part joined by bonds and these
+  coordination bonds to be neutral. No bundled parameter set has coordination entries, so with the
+  bundled sets, and in every other method, coordination bonds change no result. Methods without
+  coordination support refuse a parameter set that has such entries. A coordination bond to a fixed
+  ion is not used. Cutoff and cover execution use the coordination bonds within each fragment.
+- When the parameter set has coordination entries, result JSON records each coordination bond in
+  `effective.coordination_bonds`: `used`, with the zero-based index of the matched bond entry and
+  its kappa, or `no_entry` or `fixed_ion`.
+- `make_parameter_template(..., coordination_bonds=True)` adds coordination entries for the
+  coordination bonds of the molecules, for SQE, SQE+q0, and SQE+qp only, and `fit()` fits them. A
+  bond entry used in a molecule with fixed ions no longer counts as exclusive to a single-bonded
+  atom type, so fits of such molecules can differ from before.
+- mmCIF output writes each coordination bond as a `_struct_conn` row of type `metalc`, so reading
+  the file back with `explicit` gives the same coordination bonds. Charges added to an input
+  structure keep its `_struct_conn` rows as before.
+- **Breaking change:** In mmCIF output, a residue without an author residue number is written with
+  its label number as the author number. A bond between residues, or a coordination bond, to a
+  residue that shares its author chain, number, insertion code, and name with another residue is
+  refused as `unrepresentable`, because readers could not tell the two apart; such a record used to
+  be written. Give the residues different author chains or numbers.
+
 ## 3.0.0
 
 ChargeFW 3.0.0 is the first release of ChargeFW 3, the successor of

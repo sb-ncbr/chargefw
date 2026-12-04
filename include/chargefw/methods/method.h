@@ -1,11 +1,14 @@
 #pragma once
 
 #include <chargefw/charges/atomic_charges.h>
+#include <chargefw/core/bond.h>
+#include <chargefw/features/prepared_molecule.h>
 #include <chargefw/methods/calculation_input.h>
 #include <chargefw/methods/method_metadata.h>
 #include <chargefw/methods/method_options.h>
 #include <chargefw/methods/method_prerequisites.h>
 #include <chargefw/methods/method_requirements.h>
+#include <chargefw/parameters/classification/parameter_classification.h>
 
 #include <span>
 #include <string_view>
@@ -41,6 +44,14 @@ class Method {
     [[nodiscard]] auto check_method_prerequisites(const MethodPrerequisiteInput& input) const
         -> PrerequisiteResult;
 
+    // The checks that depend on which coordination bonds a parameter set matched, for a method
+    // that supports coordination bonds; check_method_prerequisites() makes the same checks with
+    // every coordination bond, so an answer that no parameter set changes comes from there.
+    [[nodiscard]] auto
+    check_classified_prerequisites(const features::PreparedMolecule& prepared_molecule,
+                                   const parameters::ParameterClassification& classification) const
+        -> PrerequisiteResult;
+
     [[nodiscard]] virtual auto calculate(const CalculationInput& input) const
         -> charges::AtomicCharges = 0;
 
@@ -53,6 +64,13 @@ class Method {
 
     virtual auto add_method_specific_prerequisite_issues(const MethodPrerequisiteInput& input,
                                                          PrerequisiteResult& result) const -> void;
+
+    // Method-specific checks over the bonds and the matched coordination bonds; called only when
+    // the molecule has coordination bonds and the method supports them.
+    virtual auto
+    add_classified_prerequisite_issues(const features::PreparedMolecule& prepared_molecule,
+                                       std::span<const core::CoordinationBond> matched,
+                                       PrerequisiteResult& result) const -> void;
 };
 
 } // namespace chargefw::methods

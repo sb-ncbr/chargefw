@@ -91,14 +91,15 @@ auto aromatic_bonds_issue(std::vector<std::size_t> bonds) -> ImportIssue {
 auto make_record(std::vector<core::Atom> atoms, std::vector<core::Bond> bonds,
                  std::vector<core::Conformer> conformers, MoleculeRecordIdentity identity,
                  std::string name, std::vector<ImportIssue> issues,
-                 std::optional<MoleculeImportMetadata> import_metadata) -> ImportedMoleculeRecord {
+                 std::optional<MoleculeImportMetadata> import_metadata,
+                 std::vector<core::CoordinationBond> coordination_bonds) -> ImportedMoleculeRecord {
     if (name.empty()) {
         name = identity.record_id.display_string();
     }
 
-    return ImportedMoleculeRecord{.molecule =
-                                      core::Molecule{std::move(atoms), std::move(bonds),
-                                                     std::move(conformers), std::move(name)},
+    return ImportedMoleculeRecord{.molecule = core::Molecule{std::move(atoms), std::move(bonds),
+                                                             std::move(conformers), std::move(name),
+                                                             std::move(coordination_bonds)},
                                   .identity = std::move(identity),
                                   .caller_atom_ids = std::nullopt,
                                   .import_warnings = std::move(issues),

@@ -48,6 +48,12 @@ struct ExplicitBonds {
     // atom or an order that is not read: the file then describes the residue's bonds, whether or
     // not a bond was read.
     std::unordered_set<std::string> components_with_bond_rows = {};
+    // Metal coordination stated in the file (mmCIF metalc, or a PDB LINK record that gemmi types as
+    // metalc because a partner is a metal), each pair once, in file order. A connection whose
+    // partner is missing from the selection, names an alternate location that was not selected,
+    // does not identify one residue, or is in a symmetry-related copy is left out without a
+    // warning, as all coordination was before it was read.
+    std::vector<core::CoordinationBond> coordination_bonds = {};
 };
 
 struct Assignment {
@@ -57,6 +63,9 @@ struct Assignment {
     // The warning that names the residues that took nothing from the dictionary although it has an
     // entry for them, or their name is a temporary ligand name, such as LIG.
     std::optional<ImportIssue> dictionary_issue = {};
+    // The file's coordination bonds under the explicit and hybrid strategies, without the pairs
+    // that bonds joins.
+    std::vector<core::CoordinationBond> coordination_bonds = {};
 };
 
 // The bonds of the model under a strategy. explicit_bonds are the bonds read from the file for the

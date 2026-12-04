@@ -46,7 +46,16 @@ auto estimate(const ExecutionPlan& plan, const std::size_t max_threads)
     for (const auto& target : targets) {
         const auto& molecule = molecules[target.molecule_index].molecule();
         const auto atoms = static_cast<double>(molecule.atom_count());
-        const auto bonds = static_cast<double>(molecule.bond_count());
+        // A method moves charge along the matched coordination bonds as along bonds.
+        auto bonds = static_cast<double>(molecule.bond_count());
+        if (selected.method->requirements().supports_coordination_bonds &&
+            target.molecule_index < selected.classifications.size()) {
+            const auto entries = selected.classifications[target.molecule_index]
+                                     .coordination()
+                                     .parameter_entry_indices();
+            bonds += static_cast<double>(std::ranges::count_if(
+                entries, [](const auto& entry) { return entry.has_value(); }));
+        }
         result.memory_bytes += charge_bytes_per_atom * atoms;
 
         if (!reduced) {

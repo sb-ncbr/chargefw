@@ -40,6 +40,7 @@ from ._payloads import (
 from ._types import (
     CalculationPhase,
     ChargeIssueKind,
+    CoordinationBondUse,
     ExecutionMode,
     ExecutionStatus,
     FailureKind,
@@ -452,6 +453,25 @@ class Rejection:
     issues: tuple[PrerequisiteIssue | ExecutionIssue, ...]
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CoordinationBondRecord:
+    """What a calculation did with one coordination bond of the input molecules.
+
+    ``use`` is ``"used"`` when the calculation included it as a link, with the bond entry it matched
+    (``parameter_entry_index``, in the parameter set's bond entries) and that entry's ``kappa``;
+    ``"no_entry"`` when the parameter set has no entry for it; ``"fixed_ion"`` when one of its atoms
+    is a fixed ion. ``atom_indices`` are atom indices in the input molecule. In cutoff and cover
+    execution, a used bond joins the bonded part of its two atoms, and each fragment that contains
+    both atoms moves charge along it.
+    """
+
+    molecule_index: int
+    atom_indices: tuple[int, int]
+    use: CoordinationBondUse
+    parameter_entry_index: int | None = None
+    kappa: float | None = None
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class FixedIons:
     sources: tuple[FixedAtomCharge, ...]
@@ -475,6 +495,9 @@ class ExecutedPlan:
     execution: Execution
     warnings: tuple[ExecutionIssue, ...]
     fixed_ions: FixedIons | None
+    # Every coordination bond of the input, when the method moves charge along coordination bonds
+    # and the parameter set has entries for them; empty otherwise.
+    coordination_bonds: tuple[CoordinationBondRecord, ...] = ()
     # The choices of this plan, to calculate other molecules with them.
     settings: CalculationSettings = field(repr=False, compare=False)
 
@@ -588,6 +611,16 @@ def _executed_plan(
         execution=execution,
         warnings=tuple(_execution_issue(issue) for issue in value["execution_issues"]),
         fixed_ions=_fixed_ions_provenance(value["fixed_ions"], molecules),
+        coordination_bonds=tuple(
+            CoordinationBondRecord(
+                molecule_index=record["molecule_index"],
+                atom_indices=(record["first_atom_index"], record["second_atom_index"]),
+                use=record["use"],
+                parameter_entry_index=record["parameter_entry_index"],
+                kappa=record["kappa"],
+            )
+            for record in value["coordination_bonds"]
+        ),
         settings=CalculationSettings._create(
             method, parameter_set, value["method_options"], execution, requested
         ),

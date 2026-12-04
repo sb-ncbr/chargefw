@@ -17,12 +17,14 @@ namespace chargefw::parameterization::detail {
 // Groups a method's parameter values into columns for LinearizedCharges::jacobian(). Each atom
 // parameter value, bond parameter value, and common parameter belongs to one column, or to none
 // with `none`. In a fit, a column is one value of a parameter set, shared by all atoms or bonds of
-// a type. The parameters are those of Method::requirements(), in its order.
+// a type. The parameters are those of Method::requirements(), in its order. A bond parameter has
+// one value per link along which the method moves charge: the bonds, then the coordination bonds
+// that the parameter set matched, in the molecule's order.
 struct ParameterColumns {
     static constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
     std::size_t count = 0;
     std::vector<std::vector<std::size_t>> atom; // [atom parameter][atom]
-    std::vector<std::vector<std::size_t>> bond; // [bond parameter][bond]
+    std::vector<std::vector<std::size_t>> bond; // [bond parameter][link]
     std::vector<std::size_t> common;            // [common parameter]
 };
 

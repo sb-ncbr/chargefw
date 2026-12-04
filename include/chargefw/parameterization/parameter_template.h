@@ -23,11 +23,18 @@ struct ParameterNames {
 // keys of a bond entry use `atom_types`. Entries are ordered by atomic number, then type, so the
 // same molecules and classifiers always give the same layout. Every atom and bond of `molecules`
 // matches an entry under strict matching. `metadata` must name the method.
+//
+// `bond_types` classifies the bonds and cannot be the coordination classifier. With
+// `coordination_bonds`, the template also has a bond entry with the coordination classifier for
+// every pair of atom types that a coordination bond of `molecules` joins, so every coordination
+// bond matches an entry; it is for methods that support coordination bonds. Without it, the
+// template has no such entry, and the coordination bonds are not used.
 [[nodiscard]] auto make_parameter_template(const features::PreparedMoleculeCollection& molecules,
                                            const ParameterNames& names,
                                            parameters::AtomParameterClassificationKind atom_types,
                                            parameters::BondParameterClassificationKind bond_types,
-                                           parameters::ParameterSetMetadata metadata)
+                                           parameters::ParameterSetMetadata metadata,
+                                           bool coordination_bonds = false)
     -> parameters::ParameterSet;
 
 } // namespace chargefw::parameterization

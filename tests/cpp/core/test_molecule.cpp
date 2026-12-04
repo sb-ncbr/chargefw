@@ -74,3 +74,40 @@ TEST_CASE("molecule rejects conformers with a mismatched atom count", "[core][mo
 
     CHECK_THROWS_AS(make_invalid_molecule(), std::invalid_argument);
 }
+
+TEST_CASE("molecule keeps coordination bonds apart from its bonds", "[core][molecule]") {
+    // A water whose oxygen coordinates a magnesium ion.
+    const auto molecule = core::Molecule{{core::Atom{8, 0, "O"}, core::Atom{1, 0, "H1"},
+                                          core::Atom{1, 0, "H2"}, core::Atom{12, 2, "MG"}},
+                                         {core::Bond{0, 1}, core::Bond{0, 2}},
+                                         {},
+                                         "hydrated magnesium",
+                                         {core::CoordinationBond{3, 0}}};
+
+    CHECK(molecule.bond_count() == 2);
+    REQUIRE(molecule.coordination_bond_count() == 1);
+    CHECK(molecule.coordination_bonds()[0] == core::CoordinationBond{3, 0});
+    CHECK(molecule != core::Molecule{{core::Atom{8, 0, "O"}, core::Atom{1, 0, "H1"},
+                                      core::Atom{1, 0, "H2"}, core::Atom{12, 2, "MG"}},
+                                     {core::Bond{0, 1}, core::Bond{0, 2}},
+                                     {},
+                                     "hydrated magnesium"});
+}
+
+TEST_CASE("molecule rejects invalid coordination bonds", "[core][molecule]") {
+    const auto make = [](std::vector<core::CoordinationBond> links) {
+        return core::Molecule{
+            {core::Atom{8, 0, "O"}, core::Atom{1, 0, "H"}, core::Atom{30, 2, "ZN"}},
+            {core::Bond{0, 1}},
+            {},
+            {},
+            std::move(links)};
+    };
+
+    CHECK_NOTHROW(make({core::CoordinationBond{2, 0}}));
+    CHECK_THROWS_AS(make({core::CoordinationBond{2, 3}}), std::invalid_argument);
+    CHECK_THROWS_AS(make({core::CoordinationBond{2, 0}, core::CoordinationBond{0, 2}}),
+                    std::invalid_argument);
+    // A pair that a bond joins cannot also be coordination.
+    CHECK_THROWS_AS(make({core::CoordinationBond{1, 0}}), std::invalid_argument);
+}

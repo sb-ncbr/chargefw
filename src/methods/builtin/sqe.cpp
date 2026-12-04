@@ -2,6 +2,7 @@
 #include "methods/atom_parameter_values.h"
 #include "methods/builtin/prerequisite_helpers.h"
 #include "methods/builtin/sqe_system.h"
+#include "methods/coordination_links.h"
 #include "methods/linear_algebra/dense_solve.h"
 #include "methods/parallel_rows.h"
 
@@ -16,7 +17,9 @@
 
 #include <cmath>
 #include <cstddef>
+#include <span>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -38,10 +41,30 @@ namespace {
 
 } // namespace
 
+namespace {
+constexpr auto neutrality_reason =
+    std::string_view{"it moves charge only along bonds, starting from zero charges"};
+} // namespace
+
+// Over every coordination bond: links a parameter set leaves out can only split a charged part, so
+// a part charged here stays charged with any set. add_classified_prerequisite_issues() checks the
+// parts that the coordination bonds a set matches give.
 auto SQEMethod::add_method_specific_prerequisite_issues(const MethodPrerequisiteInput& input,
                                                         PrerequisiteResult& result) const -> void {
     detail::add_component_neutrality_prerequisite_issue(
-        input, result, "it moves charge only along bonds, starting from zero charges");
+        input.prepared_molecule, result, neutrality_reason,
+        input.prepared_molecule.molecule().coordination_bonds());
+}
+
+auto SQEMethod::add_classified_prerequisite_issues(
+    const features::PreparedMolecule& prepared_molecule,
+    const std::span<const core::CoordinationBond> matched, PrerequisiteResult& result) const
+    -> void {
+    if (matched.size() == prepared_molecule.molecule().coordination_bond_count()) {
+        return; // the same parts as in add_method_specific_prerequisite_issues()
+    }
+    detail::add_component_neutrality_prerequisite_issue(prepared_molecule, result,
+                                                        neutrality_reason, matched);
 }
 
 auto sqe_core::estimate(const TargetSize& target, const bool initial_charges) -> ResourceEstimate {
@@ -66,16 +89,30 @@ auto sqe_core::build_system(const CalculationInput& input,
     const auto fixed_sources = input.fixed_sources();
 
     const auto atom_count = molecule.atom_count();
-    const auto bond_count = molecule.bond_count();
 
     const auto electronegativity = parameters.atom("electronegativity");
     const auto hardness = parameters.atom("hardness");
     // The pair loop below reads widths O(n^2) times; resolve them once per atom.
     const auto width = methods::detail::atom_parameter_values(parameters, "width", atom_count);
-    const auto kappa = parameters.bond("kappa");
+
+    // The links charge moves along: the bonds, then the coordination bonds the parameter set has
+    // entries for, each with its kappa.
+    const auto bond_kappa = parameters.bond("kappa");
+    const auto coordination =
+        methods::detail::matched_coordination_bonds(molecule, parameters.classification());
+    auto kappa = std::vector<double>{};
+    kappa.reserve(molecule.bond_count() + coordination.size());
+    for (std::size_t bond_index = 0; bond_index < molecule.bond_count(); ++bond_index) {
+        kappa.push_back(bond_kappa[bond_index]);
+    }
+    for (const auto value :
+         methods::detail::matched_coordination_values(molecule, parameters, "kappa")) {
+        kappa.push_back(value);
+    }
+    const auto link_count = kappa.size();
 
     const auto n = static_cast<Eigen::Index>(atom_count);
-    const auto m = static_cast<Eigen::Index>(bond_count);
+    const auto m = static_cast<Eigen::Index>(link_count);
 
     auto system = System{};
     auto& charge_matrix = system.charge_matrix;
@@ -117,10 +154,14 @@ auto sqe_core::build_system(const CalculationInput& input,
         charge_rhs += charge_matrix.diagonal().cwiseProduct(initial_charges);
     }
 
-    for (std::size_t bond_index = 0; bond_index < bond_count; ++bond_index) {
-        const auto& bond = molecule.bond(bond_index);
+    system.bonds.reserve(link_count);
+    for (const auto& bond : molecule.bonds()) {
         system.bonds.emplace_back(static_cast<Eigen::Index>(bond.first_atom_index()),
                                   static_cast<Eigen::Index>(bond.second_atom_index()));
+    }
+    for (const auto& link : coordination) {
+        system.bonds.emplace_back(static_cast<Eigen::Index>(link.first_atom_index()),
+                                  static_cast<Eigen::Index>(link.second_atom_index()));
     }
 
     // Split-charge system S p = T r with S = T J T^T + diag(kappa), where the transfer matrix T has
@@ -133,7 +174,7 @@ auto sqe_core::build_system(const CalculationInput& input,
     auto& split_rhs = system.split_rhs;
     split_matrix.resize(m, m);
     split_rhs.resize(m);
-    methods::detail::for_each_row(bond_count, [&](const std::size_t bond_index) {
+    methods::detail::for_each_row(link_count, [&](const std::size_t bond_index) {
         const auto a = static_cast<Eigen::Index>(bond_index);
         const auto [i, j] = system.bonds[bond_index];
         split_rhs(a) = charge_rhs(i) - charge_rhs(j);
@@ -195,13 +236,16 @@ auto sqe_core::calculate(const CalculationInput& input,
     const auto& molecule = input.molecule();
 
     const auto atom_count = molecule.atom_count();
-    const auto bond_count = molecule.bond_count();
+    const auto link_count =
+        molecule.bond_count() +
+        methods::detail::matched_coordination_bonds(molecule, input.parameters().classification())
+            .size();
 
     if (atom_count == 0) {
         return {};
     }
 
-    if (bond_count == 0) {
+    if (link_count == 0) {
         if (initial_charge_values.empty()) {
             return std::vector<double>(atom_count, 0.0);
         }

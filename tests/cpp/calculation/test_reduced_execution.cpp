@@ -795,3 +795,65 @@ TEST_CASE("fixed-charge cutoff and cover diagnostics map active centers to origi
         CHECK_THROWS_AS(calculate(), std::bad_alloc);
     }
 }
+
+TEST_CASE("fragments carry the coordination bonds between their atoms",
+          "[calculation][reduced-execution]") {
+    // Two zinc sites far apart: O-Zn-O, and Zn-O. The first coordination bond is given from the
+    // oxygen to the zinc, and the first two are not in the order of their first atoms.
+    const auto molecule = core::Molecule{
+        {core::Atom{8, -1, "O1"}, core::Atom{30, 2, "ZN1"}, core::Atom{8, -1, "O2"},
+         core::Atom{30, 2, "ZN2"}, core::Atom{8, -2, "O3"}},
+        {},
+        std::vector{core::Conformer{{core::Position{.x = 0.0}, core::Position{.x = 2.0},
+                                     core::Position{.x = 4.0}, core::Position{.x = 20.0},
+                                     core::Position{.x = 22.0}}}},
+        "zinc sites",
+        {core::CoordinationBond{2, 1}, core::CoordinationBond{1, 0}, core::CoordinationBond{3, 4}}};
+    const features::PreparedMolecule prepared{molecule};
+    const features::ConformerFeatures geometry{molecule, 0};
+    const features::SpatialFragmentBuilder builder{prepared, geometry};
+    const auto links_of = [](const features::SpatialFragment& fragment) {
+        auto links = std::vector<std::pair<std::size_t, std::size_t>>{};
+        for (const auto& link : fragment.molecule().coordination_bonds()) {
+            links.emplace_back(link.first_atom_index(), link.second_atom_index());
+        }
+        return links;
+    };
+    const auto sources_of = [](const features::SpatialFragment& fragment) {
+        const auto indices = fragment.local_to_source_coordination_indices();
+        return std::vector<std::size_t>{indices.begin(), indices.end()};
+    };
+
+    // Around the second oxygen, the first oxygen is outside: its coordination bond is cut.
+    const auto edge = builder.build(2, 3.0);
+    CHECK(edge.molecule().atom_count() == 2);
+    CHECK(sources_of(edge) == std::vector<std::size_t>{0});
+    CHECK(links_of(edge) == std::vector<std::pair<std::size_t, std::size_t>>{{1, 0}});
+
+    const auto whole = builder.build(1, 3.0);
+    CHECK(sources_of(whole) == std::vector<std::size_t>{0, 1});
+    CHECK(links_of(whole) == std::vector<std::pair<std::size_t, std::size_t>>{{2, 1}, {1, 0}});
+
+    const auto other = builder.build(4, 3.0);
+    CHECK(sources_of(other) == std::vector<std::size_t>{2});
+    CHECK(links_of(other) == std::vector<std::pair<std::size_t, std::size_t>>{{0, 1}});
+
+    // The projected classification has the source entry of each coordination bond of the fragment,
+    // and is empty when none of them matched, as the classifier leaves it.
+    const auto source_classification = parameters::ParameterClassification{
+        parameters::AtomParameterClassification{{0, 1, 0, 1, 0}},
+        parameters::BondParameterClassification{},
+        parameters::CoordinationParameterClassification{{std::nullopt, 3, 7}}};
+    CHECK(calculation::detail::project_classification(source_classification, edge)
+              .coordination()
+              .empty());
+    const auto projected =
+        calculation::detail::project_classification(source_classification, whole).coordination();
+    REQUIRE(projected.size() == 2);
+    CHECK_FALSE(projected.entry(0).has_value());
+    CHECK(projected.entry(1) == std::optional<std::size_t>{3});
+    const auto projected_other =
+        calculation::detail::project_classification(source_classification, other).coordination();
+    REQUIRE(projected_other.size() == 1);
+    CHECK(projected_other.entry(0) == std::optional<std::size_t>{7});
+}

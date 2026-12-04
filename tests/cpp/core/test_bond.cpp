@@ -25,3 +25,10 @@ TEST_CASE("bond rejects invalid endpoints and orders", "[core][bond]") {
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
     CHECK_THROWS_AS(core::to_string(static_cast<core::BondOrder>(4)), std::invalid_argument);
 }
+
+TEST_CASE("coordination bond keeps its endpoints and rejects a self-link", "[core][bond]") {
+    const auto link = core::CoordinationBond{3, 0};
+    CHECK(link.first_atom_index() == 3);
+    CHECK(link.second_atom_index() == 0);
+    CHECK_THROWS_AS((core::CoordinationBond{2, 2}), std::invalid_argument);
+}

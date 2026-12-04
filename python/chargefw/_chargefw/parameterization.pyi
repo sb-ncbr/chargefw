@@ -3,7 +3,7 @@ from collections.abc import Sequence
 import numpy as np
 from numpy.typing import NDArray
 
-from .._types import AtomClassifier, BondClassifier, ParameterScope
+from .._types import AtomClassifier, ParameterScope, TemplateBondClassifier
 from ..parameterization._payloads import CandidateChargesPayload, NormalEquationsPayload
 from .calculation import _NativePlan
 from .core import _NativeMolecule
@@ -32,8 +32,9 @@ def _make_parameter_template_catalog(
     molecules: Sequence[_NativeMolecule],
     method_id: str,
     atom_types: AtomClassifier,
-    bond_types: BondClassifier,
+    bond_types: TemplateBondClassifier,
     id: str,
+    coordination_bonds: bool,
 ) -> _NativeParameterCatalog: ...
 def _parameter_values(
     catalog: _NativeParameterCatalog, id: str

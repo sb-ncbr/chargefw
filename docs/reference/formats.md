@@ -307,8 +307,9 @@ Crystal structure files can describe bonds to symmetry-related copies of the lis
 whose partners have different symmetry codes (`_struct_conn.ptnr1_symmetry` and `ptnr2_symmetry` in
 mmCIF, the symmetry columns of `LINK` and `SSBOND` in PDB). ChargeFW does not build those copies, so
 `explicit` and `hybrid` leave such connections out; the calculation covers only the atoms in the file.
-When both partner atoms are among the selected atoms, which would otherwise have been bonded wrongly,
-the record receives a `symmetry_connections_ignored` warning.
+When both partner atoms of such a bond are among the selected atoms, which would otherwise have been
+bonded wrongly, the record receives a `symmetry_connections_ignored` warning. Metal coordination to a
+symmetry-related copy is left out without a warning (see [Metal coordination](#metal-coordination)).
 
 With any strategy other than `none`, a record in which some residue of two or more atoms has an atom
 without bonds receives one `unbonded_residue_atoms` warning. It counts these atoms and residues and
@@ -358,6 +359,30 @@ histidines different bonds. Under `hybrid`, a row for a bond that the residue's 
 therefore read for its two atoms only, and the template gives the order. To give a residue other
 bond orders than its template's, use a residue name without a template, for which the file's rows
 give every bond.
+
+### Metal coordination
+
+With `explicit` and `hybrid`, ChargeFW also reads the metal coordination that the file records: mmCIF
+`_struct_conn` connections of type `metalc`, and PDB `LINK` records in which one partner is a metal
+atom. It keeps them apart from the bonds, as the molecule's coordination bonds, each pair once. They do
+not change the bonds or the atom types. SQE, SQE+q0, and SQE+qp move charge along a coordination bond
+when the parameter set has an entry for it (see [Coordination bonds](parameter-format.md#coordination-bonds));
+otherwise, and in every other method, it changes no result. In Python, `molecule.coordination_bonds`
+lists them.
+
+ChargeFW does not infer coordination from distances. A coordination record is left out, without a
+warning, when a partner atom is missing or not selected, when it names an alternate location that was
+not selected, when its residue labels match more than one selected residue, or when the partners are
+in different symmetry-related copies. An mmCIF partner given only by label chain and component, with
+no author or label residue number, matches every such residue; waters in one label chain are an
+example. A pair that the file, a residue template, or the component dictionary also bonds is a bond,
+not coordination.
+
+mmCIF output keeps the coordination bonds. The result blocks that ChargeFW writes state each one as a
+`metalc` connection (see [mmCIF](#mmcif)), and reading such a file again
+with `explicit` gives the same coordination bonds in the same order. Charges added to the input
+structure ([`--annotate-mmcif` or `chargefw.io.annotate()`](#charges-added-to-the-input-structure))
+keep the input's `_struct_conn` rows as they are.
 
 ## Charge output
 
@@ -448,7 +473,8 @@ For every molecule, ChargeFW writes a new data block with `_entry`, `_audit_conf
 the bond categories described below, and the charge categories; nothing else from the input file is
 copied. The block is named after the molecule. CIF block names are case-insensitive, so a name
 already used in the file, in any case, gets a suffix: `water`, `Water`, and `water` become
-`data_water`, `data_Water_2`, and `data_water_3`. Author and label names are written as they were read. Missing names are replaced by
+`data_water`, `data_Water_2`, and `data_water_3`. Author and label names are written as they were read. A residue without an author number gets its
+label number as the author number. Missing names are replaced by
 generated atom names, residue `UNL`, chain `A`, and entity `1`. Atom IDs and model numbers are
 numbered anew, and each charge refers to the new `_atom_site.id` of its atom. Charges from a method
 that does not use coordinates are written for every model. ChargeFW does not write failed results,
@@ -460,7 +486,11 @@ viewers that read mmCIF bond data can display. Bonds within a residue go to `_ch
 by residue and atom name. Bonds between residues, such as peptide links, go to `_struct_conn`: a bond
 between two sulfur atoms as `disulf`, any other bond as `covale`.
 A record from SDF, MOL2, molecule JSON, or Python arrays is one residue, `UNL`, so all its bonds are in
-`_chem_comp_bond`. A molecule without bonds gets no bond categories.
+`_chem_comp_bond`. A molecule without bonds and without coordination bonds gets no bond categories.
+
+Every coordination bond of the molecule is written as well, whether or not the method used it, as a
+`_struct_conn` row of type `metalc` without a bond order, after the rows of the bonds. This holds
+also for a coordination bond within one residue.
 
 A `_chem_comp_bond` row applies to every residue with that name. Histidines or arginines in different
 protonation states, such as one histidine protonated on ND1 and another on NE2, have their double bonds
@@ -478,8 +508,9 @@ ChargeFW refuses to write a record when its bonds cannot be stated per residue n
   and arginine bonds above; or
 - one residue has a bond that another residue with the same name and the same two atom names lacks.
 
-A bond between residues is also refused when a partner residue has neither an author nor a label
-residue number, or when a partner atom has different author and label atom or residue names; mmCIF
+A bond between residues or a coordination bond is also refused when a partner residue has neither an author nor a label
+residue number, when a partner atom has different author and label atom or residue names, or when
+another residue has the partner residue's author chain, number, insertion code, and name; mmCIF
 readers such as Gemmi would not find that atom. Nothing is written when ChargeFW refuses a record.
 
 ### Charges added to the input structure
@@ -620,3 +651,12 @@ With fixed ions, `effective` also has `fixed_ions`: one entry per residue name a
 `component_id`, the residue name (mmCIF label name first), the `charge`, and `instances`, each with
 the `molecule_index` and `atom_index` of one ion. An ion given in C++ without a residue name has
 `component_id: null`.
+
+When the parameter set has entries for [coordination bonds](parameter-format.md#coordination-bonds)
+and the molecules have coordination bonds, `effective` also has `coordination_bonds`: one entry per
+coordination bond, with `molecule_index`, `atom_indices` in the input molecule, and `use`, which is
+`used` when the calculation included it as a link, `no_entry` when the set has no entry for it, or
+`fixed_ion` when one of its atoms is a fixed ion. A used bond also gives the `parameter_entry_index`
+of its bond entry and its `kappa`; for the others both are `null`. In cutoff and cover execution, a
+used bond joins the bonded part of its two atoms, and each fragment that contains both atoms moves
+charge along it.

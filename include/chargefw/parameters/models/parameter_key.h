@@ -14,9 +14,12 @@ enum class AtomParameterClassificationKind : std::uint8_t {
     ionizable_group,
 };
 
+// plain and bond_order describe ordinary bonds. coordination describes the molecule's coordination
+// bonds (core::Molecule::coordination_bonds()) and matches nothing else; its type is always "*".
 enum class BondParameterClassificationKind : std::uint8_t {
     plain,
     bond_order,
+    coordination,
 };
 
 struct AtomParameterKey {

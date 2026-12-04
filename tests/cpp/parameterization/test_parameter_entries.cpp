@@ -177,3 +177,143 @@ TEST_CASE("Entries count the calculated atoms, not fixed ions",
                     std::invalid_argument);
     CHECK_THROWS_AS(parameterization::atom_entries(*formal.default_plan()), std::invalid_argument);
 }
+
+TEST_CASE("A bond entry used in a molecule with fixed ions follows no single atom entry",
+          "[parameterization][parameter-entries]") {
+    // One kappa entry for every bond. In water it follows the hydrogens alone, but it is also the
+    // entry of the O=O bond of an oxygen molecule calculated next to a fixed magnesium ion, whose
+    // bonds are not looked at.
+    auto atoms = std::vector{core::Atom{8, 0}, core::Atom{12, 2}, core::Atom{8, 0}};
+    auto positions =
+        std::vector<core::Position>{{0.0, 0.0, 0.0}, {5.0, 0.0, 0.0}, {1.21, 0.0, 0.0}};
+    const auto oxygen_with_ion =
+        molecule(std::move(atoms), {core::Bond{0, 2}}, std::move(positions), "oxygen-with-ion");
+    const auto shared = sqe_set({kappa(chargefw::test::plain_bond_key())});
+    const auto fixed = calculation::assess(calculation::AssessmentRequest{
+        .molecules =
+            core::MoleculeCollection{std::vector{chargefw::test::make_water(), oxygen_with_ion}},
+        .parameter_sets = {shared},
+        .method_id = "sqe",
+        .parameter_set_id = "entries",
+        .fixed_ions = calculation::FixedIons{
+            .sources = {{.molecule_index = 1, .atom_index = 1, .charge = 2.0}}}});
+    REQUIRE(fixed.default_plan() != nullptr);
+    const auto entries = parameterization::single_bond_entries(*fixed.default_plan());
+    CHECK(entries[0].single_bonded);
+    CHECK(entries[0].bond_entries == std::vector<std::size_t>{0});
+    CHECK_FALSE(entries[0].exclusive_bonds);
+
+    // Alone, water's hydrogens have the entry to themselves.
+    const auto alone = assess({chargefw::test::make_water()}, shared);
+    CHECK(parameterization::single_bond_entries(*alone.default_plan())[0].exclusive_bonds);
+}
+
+TEST_CASE("Entries count matched coordination bonds as bonds",
+          "[parameterization][parameter-entries]") {
+    const auto values = [](const double electronegativity) {
+        return std::vector<parameters::NamedParameter>{
+            {.name = "electronegativity", .value = electronegativity},
+            {.name = "hardness", .value = 13.0},
+            {.name = "width", .value = 1.0}};
+    };
+    const auto coordination = [](const int first, const int second) {
+        auto key = chargefw::test::plain_bond_key(first, second);
+        key.bond.classification = parameters::BondParameterClassificationKind::coordination;
+        return kappa(std::move(key));
+    };
+    // Atom entries: hydrogen 0, oxygen 1, zinc 2. Bond entries: H-O 0, O-Zn coordination 1, and
+    // H-Zn coordination 2, which nothing matches.
+    const auto set = parameters::ParameterSet{
+        parameters::ParameterSetMetadata{.id = "entries", .method_id = "sqe"},
+        {},
+        parameters::AtomParameters{
+            {{.key = chargefw::test::plain_atom_key(1), .parameters = values(4.5)},
+             {.key = chargefw::test::plain_atom_key(8), .parameters = values(8.7)},
+             {.key = chargefw::test::plain_atom_key(30), .parameters = values(3.0)}}},
+        parameters::BondParameters{{kappa(chargefw::test::plain_bond_key(1, 8)),
+                                    coordination(8, 30), coordination(1, 30)}}};
+    const auto with_links = [](std::vector<core::Atom> atoms, std::vector<core::Bond> bonds,
+                               std::vector<core::Position> positions,
+                               std::vector<core::CoordinationBond> links) {
+        return core::Molecule{std::move(atoms), std::move(bonds),
+                              std::vector{core::Conformer{std::move(positions), "model-1"}}, "zinc",
+                              std::move(links)};
+    };
+
+    // Zinc between two hydroxides: each oxygen has a bond and a coordination bond, the zinc two
+    // coordination bonds, so only the hydrogens have a single bond.
+    const auto two =
+        assess({with_links({core::Atom{30, 2}, core::Atom{8, -1}, core::Atom{1, 0},
+                            core::Atom{8, -1}, core::Atom{1, 0}},
+                           {core::Bond{1, 2}, core::Bond{3, 4}},
+                           {{.x = 0.0}, {.x = 2.0}, {.x = 2.9}, {.x = -2.0}, {.x = -2.9}},
+                           {core::CoordinationBond{0, 1}, core::CoordinationBond{0, 3}})},
+               set);
+    const auto counts = parameterization::entry_counts(*two.default_plan());
+    CHECK(counts.atoms == std::vector<std::size_t>{2, 2, 1});
+    CHECK(counts.bonds == std::vector<std::size_t>{2, 2, 0});
+    const auto entries = parameterization::single_bond_entries(*two.default_plan());
+    REQUIRE(entries.size() == 3);
+    CHECK(entries[0].single_bonded);
+    CHECK(entries[0].bond_entries == std::vector<std::size_t>{0});
+    CHECK(entries[0].exclusive_bonds);
+    CHECK_FALSE(entries[1].single_bonded);
+    CHECK_FALSE(entries[2].single_bonded);
+
+    // Zinc with one hydroxide: the zinc has a single link, its coordination bond.
+    const auto one = assess(
+        {with_links({core::Atom{30, 1}, core::Atom{8, -1}, core::Atom{1, 0}}, {core::Bond{1, 2}},
+                    {{.x = 0.0}, {.x = 2.0}, {.x = 2.9}}, {core::CoordinationBond{0, 1}})},
+        set);
+    const auto one_entries = parameterization::single_bond_entries(*one.default_plan());
+    CHECK(one_entries[0].single_bonded);
+    CHECK_FALSE(one_entries[1].single_bonded);
+    CHECK(one_entries[2].single_bonded);
+    CHECK(one_entries[2].bond_entries == std::vector<std::size_t>{1});
+    CHECK(one_entries[2].exclusive_bonds);
+
+    // The same holds for coordination entries used in a molecule with fixed ions. Two waters
+    // joined by a coordination bond, next to a fixed magnesium ion, use the O-Zn entry's place when
+    // it is an entry for every coordination bond; the zinc's coordination bond no longer has it to
+    // itself.
+    const auto broad = parameters::ParameterSet{
+        parameters::ParameterSetMetadata{.id = "entries", .method_id = "sqe"},
+        {},
+        set.atom(),
+        parameters::BondParameters{
+            {kappa(chargefw::test::plain_bond_key(1, 8)), [] {
+                 auto key = chargefw::test::plain_bond_key();
+                 key.bond.classification =
+                     parameters::BondParameterClassificationKind::coordination;
+                 return kappa(std::move(key));
+             }()}}};
+    const auto zinc_hydroxide =
+        with_links({core::Atom{30, 1}, core::Atom{8, -1}, core::Atom{1, 0}}, {core::Bond{1, 2}},
+                   {{.x = 0.0}, {.x = 2.0}, {.x = 2.9}}, {core::CoordinationBond{0, 1}});
+    const auto waters_with_ion =
+        with_links({core::Atom{8, 0}, core::Atom{1, 0}, core::Atom{1, 0}, core::Atom{12, 2},
+                    core::Atom{8, 0}, core::Atom{1, 0}, core::Atom{1, 0}},
+                   {core::Bond{0, 1}, core::Bond{0, 2}, core::Bond{4, 5}, core::Bond{4, 6}},
+                   {{.x = 0.0},
+                    {.x = 0.96},
+                    {.x = -0.24, .y = 0.93},
+                    {.x = 9.0},
+                    {.x = 0.0, .z = 3.0},
+                    {.x = 0.96, .z = 3.0},
+                    {.x = -0.24, .y = 0.93, .z = 3.0}},
+                   {core::CoordinationBond{0, 5}});
+    const auto zinc_alone = assess({zinc_hydroxide}, broad);
+    CHECK(parameterization::single_bond_entries(*zinc_alone.default_plan())[2].exclusive_bonds);
+    const auto with_fixed = calculation::assess(calculation::AssessmentRequest{
+        .molecules = core::MoleculeCollection{std::vector{zinc_hydroxide, waters_with_ion}},
+        .parameter_sets = {broad},
+        .method_id = "sqe",
+        .parameter_set_id = "entries",
+        .fixed_ions = calculation::FixedIons{
+            .sources = {{.molecule_index = 1, .atom_index = 3, .charge = 2.0}}}});
+    REQUIRE(with_fixed.default_plan() != nullptr);
+    const auto fixed_entries = parameterization::single_bond_entries(*with_fixed.default_plan());
+    CHECK(fixed_entries[2].single_bonded);
+    CHECK(fixed_entries[2].bond_entries == std::vector<std::size_t>{1});
+    CHECK_FALSE(fixed_entries[2].exclusive_bonds);
+}

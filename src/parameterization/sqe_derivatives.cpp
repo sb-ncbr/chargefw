@@ -24,6 +24,7 @@
 #include "methods/builtin/initial_charges.h"
 #include "methods/builtin/sqe.h"
 #include "methods/builtin/sqe_system.h"
+#include "methods/coordination_links.h"
 #include "methods/linear_algebra/dense_product.h"
 #include "methods/linear_algebra/dense_solve.h"
 
@@ -114,7 +115,7 @@ constexpr std::size_t width_channel = 2;
 
 class SqeLinearization final : public LinearizedCharges {
   public:
-    // An input without bonds has no system.
+    // An input without links (bonds and matched coordination bonds) has no system.
     SqeLinearization(Eigen::VectorXd charges, std::optional<sqe_core::System> system,
                      WidthDerivatives widths)
         : charges_{std::move(charges)}, system_{std::move(system)}, widths_{std::move(widths)} {
@@ -232,8 +233,11 @@ class SqeLinearization final : public LinearizedCharges {
 [[nodiscard]] auto linearize_sqe(const CalculationInput& input,
                                  const std::span<const double> initial_charge_values)
     -> std::unique_ptr<SqeLinearization> {
-    if (input.molecule().bond_count() == 0) {
-        // calculate() returns the zero or initial charges.
+    if (input.molecule().bond_count() == 0 &&
+        methods::detail::matched_coordination_bonds(input.molecule(),
+                                                    input.parameters().classification())
+            .empty()) {
+        // Without a link, calculate() returns the zero or initial charges.
         const auto charges = sqe_core::calculate(input, initial_charge_values);
         return std::make_unique<SqeLinearization>(
             Eigen::Map<const Eigen::VectorXd>{charges.data(),
@@ -340,7 +344,11 @@ class SqeqpDerivatives final : public MethodDerivatives {
         const auto initial_charges = sqe_core::parameterized_initial_charges(input);
         auto components = std::optional<std::vector<std::vector<std::size_t>>>{};
         if (initial_charges.from_q0) {
-            components = features::connected_components(input.topology());
+            // The bonded parts of the q0 normalization: joined by the matched coordination bonds
+            // too.
+            components = features::connected_components(
+                input.topology(), methods::detail::matched_coordination_bonds(
+                                      input.molecule(), input.parameters().classification()));
         }
         return std::make_unique<SqeqpLinearization>(linearize_sqe(input, initial_charges.values),
                                                     std::move(components));

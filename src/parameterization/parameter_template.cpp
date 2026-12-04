@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -58,8 +59,13 @@ auto make_parameter_template(const features::PreparedMoleculeCollection& molecul
                              const ParameterNames& names,
                              const parameters::AtomParameterClassificationKind atom_types,
                              const parameters::BondParameterClassificationKind bond_types,
-                             parameters::ParameterSetMetadata metadata)
-    -> parameters::ParameterSet {
+                             parameters::ParameterSetMetadata metadata,
+                             const bool coordination_bonds) -> parameters::ParameterSet {
+    // bond_types gives the types of the bonds, which are never coordination types.
+    if (bond_types == parameters::BondParameterClassificationKind::coordination) {
+        throw std::invalid_argument{"a parameter template cannot use the coordination classifier "
+                                    "for bond types"};
+    }
     auto atom_keys = std::set<AtomParameterKey, AtomKeyLess>{};
     auto bond_keys = std::set<BondParameterKey, BondKeyLess>{};
     for (const auto& prepared : molecules.molecules()) {
@@ -75,6 +81,24 @@ auto make_parameter_template(const features::PreparedMoleculeCollection& molecul
             for (std::size_t bond_index = 0; bond_index < molecule.bond_count(); ++bond_index) {
                 bond_keys.insert(parameters::detail::bond_type_key(topology, bond_index, atom_types,
                                                                    bond_types));
+            }
+            if (coordination_bonds) {
+                // The atom types come from the bonds alone, as when the entries are matched.
+                for (const auto& link : molecule.coordination_bonds()) {
+                    auto lower = parameters::detail::atom_type_key(
+                        topology, link.first_atom_index(), atom_types);
+                    auto upper = parameters::detail::atom_type_key(
+                        topology, link.second_atom_index(), atom_types);
+                    if (AtomKeyLess{}(upper, lower)) {
+                        std::swap(lower, upper);
+                    }
+                    bond_keys.insert(
+                        {.first_atom = std::move(lower),
+                         .second_atom = std::move(upper),
+                         .bond = {.classification =
+                                      parameters::BondParameterClassificationKind::coordination,
+                                  .type = "*"}});
+                }
             }
         }
     }

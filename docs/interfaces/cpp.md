@@ -512,7 +512,9 @@ template:
 that occurs in a `PreparedMoleculeCollection` under the classifiers you choose, gives each entry the
 parameter names you pass in a `ParameterNames`, and sets all values to zero. Pass the names the
 method's `requirements()` lists, and the method ID in the metadata. Every atom and bond of those
-molecules matches an entry.
+molecules matches an entry. With the last argument, `coordination_bonds`, set, the template also has
+an entry with the coordination classifier for every pair of atom types that a coordination bond of the
+molecules joins.
 
 `parameter_layout()` and `parameter_values()`, declared in
 `<chargefw/parameterization/parameter_vector.h>`, list the values of a set in a fixed order: the common
@@ -543,12 +545,16 @@ sums or derivatives are not finite numbers, for example with very large weights,
 `NonFiniteNormalEquations` is thrown; a fit cannot use these values.
 
 `entry_counts(plan)`, declared in `<chargefw/parameterization/parameter_entries.h>`, counts
-the calculated atoms and bonds that each entry of the plan's set matches; fixed ions are not counted. A
+the calculated atoms and bonds that each entry of the plan's set matches; fixed ions are not counted,
+and an entry with the coordination classifier counts the coordination bonds it matches. A
 type with few atoms is poorly determined by your molecules. `single_bond_entries(plan)`
 returns, for each atom entry, a `SingleBondEntry` with three facts about your molecules:
 `single_bonded`, whether every atom of the entry has exactly one bond and none is bonded to another
 atom with one bond; `bond_entries`, the bond entries of those bonds; and `exclusive_bonds`, whether
-those bond entries match only such bonds of this entry. What follows from them depends on the method.
+those bond entries match only such bonds of this entry. A coordination bond that the set matched
+counts as a bond in all three. A molecule calculated with fixed ions is not looked at: its atom
+entries are not single bonded, and the bond entries it uses are not exclusive. What follows from
+them depends on the method.
 In the SQE methods, such an atom exchanges charge only through its bond, so when the entry is single
 bonded and has bond entries that are exclusive, the Python fitting profile holds its hardness and lets
 the `kappa` of those bonds take up the difference.

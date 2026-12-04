@@ -23,7 +23,8 @@ namespace chargefw::io {
                                std::vector<core::Conformer> conformers,
                                MoleculeRecordIdentity identity, std::string name = {},
                                std::vector<ImportIssue> issues = {},
-                               std::optional<MoleculeImportMetadata> import_metadata = std::nullopt)
+                               std::optional<MoleculeImportMetadata> import_metadata = std::nullopt,
+                               std::vector<core::CoordinationBond> coordination_bonds = {})
     -> ImportedMoleculeRecord;
 
 } // namespace chargefw::io

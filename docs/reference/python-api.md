@@ -63,8 +63,10 @@ of atoms.
 | `atomic_numbers` | NumPy `int64` array, one value per atom |
 | `formal_charges` | NumPy `int64` array, one value per atom |
 | `bonds` | NumPy `int64` array of rows `(first_atom, second_atom, order)` |
+| `coordination_bonds` | NumPy `int64` array of rows `(first_atom, second_atom)`: [metal coordination](formats.md#metal-coordination) read from the file or given as an argument, not among `bonds` |
 | `coordinates` | NumPy `float64` array in ångströms, shape `(conformers, atoms, 3)` |
 | `atom_count`, `bond_count`, `conformer_count` | Numbers of atoms, bonds, and conformers |
+| `coordination_bond_count` | Number of coordination bonds |
 | `has_coordinates` | `True` when the molecule has at least one conformer |
 | `name` | Name of the molecule |
 | `atom_names`, `conformer_names` | Names of the atoms and conformers, such as `"CA"` or `"model-2"`; empty strings where there are none |
@@ -192,6 +194,7 @@ otherwise supply the conformer's position in the input molecule, counted from 0.
 | `execution` | `Execution` |
 | `warnings` | Tuple of `ExecutionIssue` |
 | `fixed_ions` | `FixedIons`; `None` without fixed ions |
+| `coordination_bonds` | Tuple of `CoordinationBondRecord`; empty unless the parameter set has [coordination entries](parameter-format.md#coordination-bonds) and the molecules have coordination bonds |
 | `settings` | `CalculationSettings` of the plan |
 
 ### Execution
@@ -220,6 +223,15 @@ from `plan.settings` or `result.plan.settings`. Two settings are equal when all 
 
 `FixedIons.sources` is a tuple of `FixedAtomCharge`, one per fixed ion, each with `component_id` (the
 residue name it was selected by, such as `"MG"`), `molecule_index`, `atom_index`, and `charge`.
+
+### CoordinationBondRecord
+
+What a calculation did with one coordination bond: `molecule_index`, `atom_indices` (a pair of atom
+indices in the input molecule), and `use`, which is `"used"` when the calculation included it as a
+link, `"no_entry"` when the parameter set has no entry for it, or `"fixed_ion"` when one of its atoms
+is a fixed ion. A used bond has the `parameter_entry_index` of the bond entry it matched and its
+`kappa`; for the others both are `None`. In cutoff and cover execution, a used bond joins the bonded
+part of its two atoms, and each fragment that contains both atoms moves charge along it.
 
 ### CalculationTimings
 
@@ -398,7 +410,7 @@ parameters](../interfaces/fitting.md) shows how. It is experimental and may chan
 
 | Function | Returns |
 | --- | --- |
-| `make_parameter_template(molecules, method, *, atom_types, bond_types="plain", id="template")` | `ParameterSet` with an entry for every atom and bond type of the molecules, all values zero |
+| `make_parameter_template(molecules, method, *, atom_types, bond_types="plain", coordination_bonds=False, id="template")` | `ParameterSet` with an entry for every atom and bond type of the molecules, all values zero; with `coordination_bonds`, also for every pair of atom types joined by a coordination bond |
 | `fit(evaluator, references, *, weights=None, start=None, free=None, bounds=None, profile="default", max_evaluations=None, observer=None)` | `FitResult` |
 
 `references` and `weights` hold one array per assignment or one array for all charges; a reference of

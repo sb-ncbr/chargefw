@@ -568,6 +568,45 @@ END
           chargefw::io::ImportIssueKind::symmetry_connections_ignored);
 }
 
+TEST_CASE("PDB input reads a LINK record to a metal as coordination", "[io][pdb]") {
+    const auto atoms = std::string{
+        R"pdb(HETATM    1  S1  LIG A   1       0.000   0.000   0.000  1.00 20.00           S
+HETATM    2  S2  LIG A   1       2.000   0.000   0.000  1.00 20.00           S
+HETATM    3 ZN    ZN B   2       1.000   2.000   0.000  1.00 20.00          ZN2+
+LINK        ZN    ZN B   2                 S2  LIG A   1
+CONECT    1    2
+)pdb"};
+
+    const auto record = read_first(atoms + "END\n", {.bonds = io::BondStrategy::explicit_bonds});
+    REQUIRE(record.molecule.coordination_bond_count() == 1);
+    CHECK(record.molecule.coordination_bonds()[0] == chargefw::core::CoordinationBond{2, 1});
+    REQUIRE(record.molecule.bond_count() == 1);
+    CHECK(record.molecule.bond(0) == chargefw::core::Bond{0, 1});
+    CHECK(read_first(atoms + "END\n", {.bonds = io::BondStrategy::templates})
+              .molecule.coordination_bond_count() == 0);
+
+    // CONECT bonds the same pair, so it is a bond, not coordination.
+    const auto bonded =
+        read_first(atoms + "CONECT    3    2\nEND\n", {.bonds = io::BondStrategy::explicit_bonds});
+    CHECK(bonded.molecule.bond_count() == 2);
+    CHECK(bonded.molecule.coordination_bond_count() == 0);
+
+    // The zinc residue is listed between the two atoms of LIG A 1. Gemmi groups the atoms of LIG
+    // (S1, S2, ZN); the record keeps the file order (S1, ZN, S2), so the link moves with it.
+    const auto interleaved = read_first(
+        R"pdb(HETATM    1  S1  LIG A   1       0.000   0.000   0.000  1.00 20.00           S
+HETATM    2 ZN    ZN A   2       1.000   2.000   0.000  1.00 20.00          ZN2+
+HETATM    3  S2  LIG A   1       2.000   0.000   0.000  1.00 20.00           S
+LINK        ZN    ZN A   2                 S2  LIG A   1
+END
+)pdb",
+        {.bonds = io::BondStrategy::explicit_bonds});
+    REQUIRE(interleaved.molecule.atom_count() == 3);
+    CHECK(interleaved.molecule.atom(1).name() == "ZN");
+    REQUIRE(interleaved.molecule.coordination_bond_count() == 1);
+    CHECK(interleaved.molecule.coordination_bonds()[0] == chargefw::core::CoordinationBond{1, 2});
+}
+
 TEST_CASE("PDB explicit connections require a unique residue for each bonded atom", "[io][pdb]") {
     // LINK has no segment ID. Only the second LIG has C1, but that does not identify the residue.
     const auto read_link = [](const std::string_view link) {

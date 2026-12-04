@@ -35,11 +35,13 @@ class SpatialFragmentBuilder::SpatialIndex : public detail::ConformerSpatialInde
 SpatialFragment::SpatialFragment(core::Molecule molecule,
                                  std::vector<std::size_t> local_to_source_atom_indices,
                                  std::vector<std::size_t> local_to_source_bond_indices,
+                                 std::vector<std::size_t> local_to_source_coordination_indices,
                                  const std::size_t center_local_atom_index,
                                  const std::size_t source_conformer_index)
     : molecule_{std::move(molecule)},
       local_to_source_atom_indices_{std::move(local_to_source_atom_indices)},
       local_to_source_bond_indices_{std::move(local_to_source_bond_indices)},
+      local_to_source_coordination_indices_{std::move(local_to_source_coordination_indices)},
       center_local_atom_index_{center_local_atom_index},
       source_conformer_index_{source_conformer_index} {}
 
@@ -65,6 +67,11 @@ auto SpatialFragment::local_to_source_bond_indices() const noexcept
     return local_to_source_bond_indices_;
 }
 
+auto SpatialFragment::local_to_source_coordination_indices() const noexcept
+    -> std::span<const std::size_t> {
+    return local_to_source_coordination_indices_;
+}
+
 SpatialFragmentBuilder::SpatialFragmentBuilder(const PreparedMolecule& source,
                                                const ConformerFeatures& geometry)
     : source_{&source}, geometry_{&geometry} {
@@ -72,6 +79,13 @@ SpatialFragmentBuilder::SpatialFragmentBuilder(const PreparedMolecule& source,
         throw std::invalid_argument{"fragment geometry must refer to the source molecule"};
     }
     spatial_index_ = std::make_unique<SpatialIndex>(geometry);
+
+    const auto links = source.molecule().coordination_bonds();
+    coordination_by_first_atom_.reserve(links.size());
+    for (std::size_t index = 0; index < links.size(); ++index) {
+        coordination_by_first_atom_.emplace_back(links[index].first_atom_index(), index);
+    }
+    std::ranges::sort(coordination_by_first_atom_);
 }
 
 SpatialFragmentBuilder::~SpatialFragmentBuilder() = default;
@@ -147,13 +161,41 @@ auto SpatialFragmentBuilder::build(const std::size_t center_atom_index, const do
                            local_index_of(source_bond.second_atom_index()), source_bond.order());
     }
 
+    // A coordination bond with both atoms selected is kept, whether or not a parameter set matches
+    // it, as a bond is; one that crosses the boundary is cut, as a bond is.
+    std::vector<std::size_t> local_to_source_coordination_indices;
+    if (!coordination_by_first_atom_.empty()) {
+        const auto source_links = molecule.coordination_bonds();
+        for (const auto source_index : selected_source_atom_indices) {
+            for (auto link = std::ranges::lower_bound(coordination_by_first_atom_,
+                                                      std::pair{source_index, std::size_t{0}});
+                 link != coordination_by_first_atom_.end() && link->first == source_index; ++link) {
+                if (local_index_of(source_links[link->second].second_atom_index()) !=
+                    no_local_index) {
+                    local_to_source_coordination_indices.push_back(link->second);
+                }
+            }
+        }
+        std::ranges::sort(local_to_source_coordination_indices);
+    }
+    std::vector<core::CoordinationBond> coordination_bonds;
+    coordination_bonds.reserve(local_to_source_coordination_indices.size());
+    for (const auto source_link_index : local_to_source_coordination_indices) {
+        const auto& source_link = molecule.coordination_bonds()[source_link_index];
+        coordination_bonds.emplace_back(local_index_of(source_link.first_atom_index()),
+                                        local_index_of(source_link.second_atom_index()));
+    }
+
     std::vector<core::Conformer> conformers;
     conformers.emplace_back(std::move(positions),
                             std::string{molecule.conformer(geometry.conformer_index()).name()});
     return SpatialFragment{core::Molecule{std::move(atoms), std::move(bonds), std::move(conformers),
-                                          std::string{molecule.name()}},
+                                          std::string{molecule.name()},
+                                          std::move(coordination_bonds)},
                            std::move(selected_source_atom_indices),
-                           std::move(local_to_source_bond_indices), center_local_atom_index,
+                           std::move(local_to_source_bond_indices),
+                           std::move(local_to_source_coordination_indices),
+                           center_local_atom_index,
                            geometry.conformer_index()};
 }
 

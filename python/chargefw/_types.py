@@ -9,8 +9,11 @@ type ParameterMatching = Literal["strict", "permissive"]
 type MethodScope = Literal["recommended", "all"]
 type ResourceThreshold = int | Literal["unlimited"]
 type AtomClassifier = Literal["plain", "hbo", "bonded", "degree", "group"]
-type BondClassifier = Literal["plain", "bo"]
+type BondClassifier = Literal["plain", "bo", "coordination"]
+# Templates derive bond types from ordinary bonds, which have no coordination type.
+type TemplateBondClassifier = Literal["plain", "bo"]
 type ExecutionMode = Literal["full", "cutoff", "cover"]
+type CoordinationBondUse = Literal["used", "no_entry", "fixed_ion"]
 type CalculationPhase = Literal[
     "computation_started",
     "computation_finished",

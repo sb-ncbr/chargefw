@@ -13,7 +13,9 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <snitch/snitch.hpp>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -123,4 +125,50 @@ TEST_CASE("parameter template makes only the sections it has names for",
     CHECK(set.common().size() == 1);
     CHECK(set.atom().size() == 3); // H, C, O
     CHECK(set.bond().empty());
+}
+
+TEST_CASE("parameter template has coordination entries only when asked",
+          "[parameters][parameter-template]") {
+    // A water whose oxygen coordinates a zinc ion.
+    const auto collection = core::MoleculeCollection{
+        std::vector{core::Molecule{{core::Atom{8, 0, "O"}, core::Atom{1, 0, "H1"},
+                                    core::Atom{1, 0, "H2"}, core::Atom{30, 2, "ZN"}},
+                                   {core::Bond{0, 1}, core::Bond{0, 2}},
+                                   {},
+                                   "hydrated zinc",
+                                   {core::CoordinationBond{3, 0}}}},
+        "training"};
+    const auto prepared = features::PreparedMoleculeCollection{collection};
+    const auto make = [&](const bool coordination_bonds) {
+        return parameterization::make_parameter_template(
+            prepared, sqe_names(), AtomParameterClassificationKind::bonded_elements,
+            BondParameterClassificationKind::plain, {.id = "template", .method_id = "sqe"},
+            coordination_bonds);
+    };
+    const auto& topology = prepared.molecules().front().topology();
+
+    const auto without = make(false);
+    CHECK(without.bond().size() == 1);
+    CHECK(parameters::classify_parameters(topology, without).coordination().empty());
+
+    // The atom types of the coordination entry come from the bonds alone: the oxygen is bonded to
+    // two hydrogens and the zinc to nothing.
+    const auto with = make(true);
+    REQUIRE(with.bond().size() == 2);
+    using Kind = AtomParameterClassificationKind;
+    const auto expected = parameters::BondParameterKey{
+        .first_atom = chargefw::test::atom_key(8, Kind::bonded_elements, "HH"),
+        .second_atom = chargefw::test::atom_key(30, Kind::bonded_elements, ""),
+        .bond = {.classification = BondParameterClassificationKind::coordination, .type = "*"}};
+    CHECK(with.bond()[1].key == expected);
+    const auto classification = parameters::classify_parameters(topology, with);
+    CHECK(classification.coordination().entry(0) == std::optional<std::size_t>{1});
+
+    const auto with_coordination_bond_types = [&] {
+        static_cast<void>(parameterization::make_parameter_template(
+            prepared, sqe_names(), AtomParameterClassificationKind::plain,
+            BondParameterClassificationKind::coordination, {.id = "template", .method_id = "sqe"},
+            true));
+    };
+    CHECK_THROWS_AS(with_coordination_bond_types(), std::invalid_argument);
 }
