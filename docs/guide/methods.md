@@ -130,9 +130,9 @@ are then one bonded part, and charge moves between them. Coordination bonds with
 out, as with the bundled sets, which have no such entries: the ion is then a bonded part of its own,
 which keeps its formal charge in SQE+q0 and SQE+qp and which SQE rejects when that charge is not
 zero. The other
-methods do not use coordination bonds and reject a parameter set with entries for them. In this
-version, coordination bonds are used only in full execution: a plan that would use them is rejected
-for cutoff and cover, and fitting does not handle them.
+methods do not use coordination bonds and reject a parameter set with entries for them. Cutoff and
+cover [treat them as bonds](large-structures.md#how-cutoff-and-cover-work). Fitting does not handle
+coordination bonds in this version.
 
 Each description explains the method as published. **When to use** follows for methods whose charges
 are not recommended for general use, and **In ChargeFW** gives the options, what the molecule must

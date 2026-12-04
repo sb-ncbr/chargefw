@@ -1,6 +1,7 @@
 #include "calculation/reduced_execution.h"
 #include "calculation/target_execution.h"
 #include "features/topology_helpers.h"
+#include "methods/coordination_links.h"
 #include "methods/reference_charges.h"
 #include "parameters/classification/classification_checks.h"
 
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -62,9 +64,27 @@ auto project_classification(const parameters::ParameterClassification& source,
         }
     }
 
+    // As in the classifier, the coordination part is empty when no coordination bond of the
+    // fragment matched an entry.
+    std::vector<std::optional<std::size_t>> coordination_parameter_entry_indices;
+    if (!source.coordination().empty()) {
+        const auto source_links = fragment.local_to_source_coordination_indices();
+        coordination_parameter_entry_indices.reserve(source_links.size());
+        for (const auto source_link_index : source_links) {
+            coordination_parameter_entry_indices.push_back(
+                source.coordination().entry(source_link_index));
+        }
+        if (std::ranges::none_of(coordination_parameter_entry_indices,
+                                 [](const auto& entry) { return entry.has_value(); })) {
+            coordination_parameter_entry_indices.clear();
+        }
+    }
+
     return parameters::ParameterClassification{
         parameters::AtomParameterClassification{std::move(atom_parameter_entry_indices)},
-        parameters::BondParameterClassification{std::move(bond_parameter_entry_indices)}};
+        parameters::BondParameterClassification{std::move(bond_parameter_entry_indices)},
+        parameters::CoordinationParameterClassification{
+            std::move(coordination_parameter_entry_indices)}};
 }
 
 auto validate_reduced_request(const methods::ApplicableMethod& selected,
@@ -85,16 +105,6 @@ auto validate_reduced_request(const methods::ApplicableMethod& selected,
         throw std::invalid_argument{"method '" + std::string{selected.method->id()} +
                                     "' has no fragment target-charge policy"};
     }
-    // Fragments are built from the bonds alone and would leave out the matched coordination bonds;
-    // assessment rejects such plans, so only a direct caller gets here.
-    for (const auto& classification : selected.classifications) {
-        if (std::ranges::any_of(classification.coordination().parameter_entry_indices(),
-                                [](const auto& entry) { return entry.has_value(); })) {
-            throw std::invalid_argument{"coordination bonds are calculated only in full execution, "
-                                        "not in " +
-                                        std::string{to_string(mode)} + " execution"};
-        }
-    }
 }
 
 auto prepare_reduced_charge_context(
@@ -104,6 +114,13 @@ auto prepare_reduced_charge_context(
     const auto policy = selected.method->requirements().resources.reduced_charge_policy;
     auto context = ReducedChargeContext{};
     context.reference_charges.resize(molecule.atom_count());
+    // The bonded parts are those of full execution: joined by the bonds and by the coordination
+    // bonds that the parameter set matched.
+    const auto matched_links =
+        source_classification == nullptr ||
+                !selected.method->requirements().supports_coordination_bonds
+            ? std::vector<core::CoordinationBond>{}
+            : methods::detail::matched_coordination_bonds(molecule, *source_classification);
 
     switch (policy) {
     case methods::ReducedChargePolicy::uniform_target_global:
@@ -135,7 +152,7 @@ auto prepare_reduced_charge_context(
         }
         context.reference_charges = methods::detail::component_normalized_charges(
             molecule, source.topology(), std::move(context.reference_charges),
-            core::total_formal_charge(molecule));
+            core::total_formal_charge(molecule), matched_links);
         // Finite values can overflow in their sums; that fails the whole target, before any
         // fragment. A fragment checks its own sum.
         if (!std::ranges::all_of(context.reference_charges,
@@ -148,7 +165,7 @@ auto prepare_reduced_charge_context(
     case methods::ReducedChargePolicy::unsupported:
         throw std::invalid_argument{"unsupported reduced charge policy"};
     }
-    context.conservation_groups = features::connected_components(source.topology());
+    context.conservation_groups = features::connected_components(source.topology(), matched_links);
     return context;
 }
 

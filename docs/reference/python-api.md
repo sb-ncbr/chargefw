@@ -227,9 +227,11 @@ residue name it was selected by, such as `"MG"`), `molecule_index`, `atom_index`
 ### CoordinationBondRecord
 
 What a calculation did with one coordination bond: `molecule_index`, `atom_indices` (a pair of atom
-indices in the input molecule), and `use`, which is `"used"` when the calculation included it as a link, `"no_entry"` when the parameter set has
-no entry for it, or `"fixed_ion"` when one of its atoms is a fixed ion. A used bond has the
-`parameter_entry_index` of the bond entry it matched and its `kappa`; for the others both are `None`.
+indices in the input molecule), and `use`, which is `"used"` when the calculation included it as a
+link, `"no_entry"` when the parameter set has no entry for it, or `"fixed_ion"` when one of its atoms
+is a fixed ion. A used bond has the `parameter_entry_index` of the bond entry it matched and its
+`kappa`; for the others both are `None`. In cutoff and cover execution, a used bond joins the bonded
+part of its two atoms, and each fragment that contains both atoms moves charge along it.
 
 ### CalculationTimings
 

@@ -45,9 +45,6 @@ procedures are in [DEVELOPMENT.md](DEVELOPMENT.md) and [RELEASING.md](RELEASING.
   orders and formal charges or the second shell, as a new classifier value. Hydroxyl oxygens of
   carboxylic acids and of alcohols share every first-neighbor type. Whether it is worth adding depends
   on the accuracy finer types can give, which is still to be measured.
-- [ ] Use coordination bonds in cutoff and cover execution: the fragments
-  (`src/features/spatial_fragment.cpp`) must carry the coordination bonds whose atoms they keep, and
-  the plan must stop rejecting these modes when a coordination entry matches.
 - [ ] Fit coordination bond entries: parameter templates, the Evaluator, and the exact derivatives
   must include the matched coordination bonds; they refuse a plan that matches any today.
 - [ ] Write `metalc` rows to generated mmCIF.

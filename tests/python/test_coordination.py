@@ -1,5 +1,6 @@
 """Coordination bonds in the split-charge methods, with parameter sets that opt in."""
 
+import itertools
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -14,7 +15,20 @@ from chargefw.parameterization import Evaluator, make_parameter_template
 CIF_FIXTURES = Path(__file__).parents[1] / "fixtures" / "synthetic" / "cif"
 SCHEMAS = Path(__file__).parents[2] / "schemas"
 
-ATOM_VALUES = {"H": [2.0, 6.0, 0.6, 0.0], "O": [3.5, 5.0, 0.7, 0.0], "Zn": [1.0, 3.0, 0.9, 0.0]}
+ATOM_VALUES = {
+    "H": [2.0, 6.0, 0.6, 0.0],
+    "O": [3.5, 5.0, 0.7, 0.0],
+    "F": [4.0, 7.0, 0.6, 0.0],
+    "Zn": [1.0, 3.0, 0.9, 0.0],
+}
+# Full execution, and cutoff and cover with the smallest radius, which cuts through a zinc complex
+# whose oxygens are 6 Å from the zinc.
+EXECUTIONS: tuple[dict[str, Any], ...] = (
+    {"execution": "full"},
+    {"execution": "cutoff", "radius": 8.0},
+    {"execution": "cover", "radius": 8.0},
+)
+REDUCED = ("cutoff", "cover")
 
 
 def atom_key(element: str) -> dict[str, str]:
@@ -62,15 +76,25 @@ def parameter_set(
 
 
 def hydrated_zinc(
-    *, as_bonds: bool, waters: int = 4, zinc_charge: int = 2, hydroxides: int = 0
+    *,
+    as_bonds: bool,
+    waters: int = 4,
+    zinc_charge: int = 2,
+    hydroxides: int = 0,
+    distance: float = 2.05,
+    fluoride: bool = False,
 ) -> chargefw.Molecule:
-    """A zinc ion with water or hydroxide oxygens around it, the Zn-O links as either kind."""
+    """A zinc ion with water or hydroxide oxygens around it, the Zn-O links as either kind.
+
+    With ``fluoride``, a fluoride ion is next to the zinc, joined to it by a coordination bond only
+    when the Zn-O links are coordination bonds.
+    """
 
     directions = np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]], float) / np.sqrt(3)
     coordinates: list[Any] = [np.zeros(3)]
     numbers, formal, bonds, oxygens = [30], [zinc_charge], [], []
     for index, direction in enumerate(directions[:waters]):
-        oxygen = 2.05 * direction
+        oxygen = distance * direction
         side = np.cross(direction, [0, 0, 1] if abs(direction[2]) < 0.9 else [1, 0, 0])
         side /= np.linalg.norm(side)
         oxygens.append(len(numbers))
@@ -87,11 +111,17 @@ def hydrated_zinc(
             numbers.append(1)
             formal.append(0)
     links = [[0, oxygen] for oxygen in oxygens]
+    fluoride_link = []
+    if fluoride:
+        fluoride_link = [[0, len(numbers)]]
+        coordinates.append(np.array([-2.0, 0.0, 0.0]))
+        numbers.append(9)
+        formal.append(-1)
     return chargefw.Molecule(
         numbers,
         formal_charges=formal,
         bonds=bonds + [[*link, 1] for link in links] if as_bonds else bonds,
-        coordination_bonds=None if as_bonds else links,
+        coordination_bonds=None if as_bonds else links + fluoride_link,
         coordinates=np.array(coordinates),
     )
 
@@ -138,23 +168,25 @@ def test_sets_without_a_matching_entry_leave_the_ion_alone(tmp_path: Path) -> No
     assert result.plan is not None and result.plan.coordination_bonds == ()
 
     # The coordination bonds change no charge at all: the same atoms, bonds, and coordinates without
-    # them give the same bits, for each split-charge method.
-    for method in ("sqeqp", "sqeq0"):
+    # them give the same bits, for each split-charge method and execution.
+    # Plain SQE needs neutral parts, so there the zinc has no formal charge.
+    for method, execution in itertools.product(("sqeqp", "sqeq0", "sqe"), EXECUTIONS):
+        wide = hydrated_zinc(as_bonds=False, distance=6.0, zinc_charge=0 if method == "sqe" else 2)
         ordinary = parameter_set(tmp_path / f"{method}.json", method, [bond("H", "O", 1.0)])
         with_links, without_links = (
             chargefw.calculate(
                 chargefw.Molecule(
-                    molecule.atomic_numbers,
-                    formal_charges=molecule.formal_charges,
-                    bonds=molecule.bonds,
+                    wide.atomic_numbers,
+                    formal_charges=wide.formal_charges,
+                    bonds=wide.bonds,
                     coordination_bonds=links,
-                    coordinates=molecule.coordinates[0],
+                    coordinates=wide.coordinates[0],
                 ),
                 method=method,
                 parameter_set=ordinary,
-                execution="full",
+                **execution,
             )
-            for links in (molecule.coordination_bonds, None)
+            for links in (wide.coordination_bonds, None)
         )
         assert values(with_links).tobytes() == values(without_links).tobytes()
 
@@ -208,6 +240,30 @@ def test_a_molecule_joined_only_by_coordination_bonds(tmp_path: Path) -> None:
     result = chargefw.calculate(molecule, method="sqeqp", parameter_set=linked, execution="full")
     assert values(result)[0] < 2.0
     assert values(result).sum() == pytest.approx(0.0)
+    for execution in ("cutoff", "cover"):
+        reduced = chargefw.calculate(
+            molecule, method="sqeqp", parameter_set=linked, execution=execution, radius=12.0
+        )
+        np.testing.assert_allclose(values(reduced), values(result), rtol=0.0, atol=1e-10)
+
+    # The estimate counts the links as it counts the same links given as bonds.
+    as_bonds = chargefw.Molecule(
+        molecule.atomic_numbers,
+        formal_charges=molecule.formal_charges,
+        bonds=[[0, 1, 1], [0, 2, 1]],
+        coordinates=molecule.coordinates[0],
+    )
+    ordinary = parameter_set(tmp_path / "ordinary.json", "sqeqp", [bond("O", "Zn", 0.5)], elements)
+    for settings in EXECUTIONS:
+        plans = [
+            chargefw.assess(
+                target, method="sqeqp", parameter_set=parameters, **settings
+            ).default_plan
+            for target, parameters in ((molecule, linked), (as_bonds, ordinary))
+        ]
+        assert plans[0] is not None and plans[1] is not None
+        assert plans[0].estimate(threads=1) == plans[1].estimate(threads=1)
+        assert plans[0].estimate(threads=1).operations > 0
 
     unmatched = parameter_set(
         tmp_path / "unmatched.json", "sqeqp", [bond("O", "O", 0.5, "coordination")], elements
@@ -242,25 +298,89 @@ def test_fixed_ions_keep_their_coordination_bonds_out(tmp_path: Path) -> None:
     }
     path = tmp_path / "ions.json"
     path.write_text(json.dumps(document))
-    result = chargefw.calculate(
-        molecules,
-        method="sqeqp",
-        parameter_set=chargefw.read_parameter_set(path),
-        execution="full",
-        fixed_ions=["MG"],
-    )
-    assert values(result)[3] == 2.0
-    assert values(result)[4] != 0.0
+    for execution in ({"execution": "full"}, *({"execution": e, "radius": 12.0} for e in REDUCED)):
+        result = chargefw.calculate(
+            molecules,
+            method="sqeqp",
+            parameter_set=chargefw.read_parameter_set(path),
+            fixed_ions=["MG"],
+            **cast(Any, execution),
+        )
+        assert values(result)[3] == 2.0
+        assert values(result)[4] != 0.0
 
-    assert result.plan is not None
-    uses = {record.atom_indices: record.use for record in result.plan.coordination_bonds}
-    assert uses == {(3, 0): "fixed_ion", (4, 0): "used"}
+        assert result.plan is not None
+        uses = {record.atom_indices: record.use for record in result.plan.coordination_bonds}
+        assert uses == {(3, 0): "fixed_ion", (4, 0): "used"}
 
     encoded = json.loads(chargefw.io.dumps(result, format="result-json"))
     jsonschema.validate(encoded, json.loads((SCHEMAS / "result-1.schema.json").read_text()))
     records = encoded["calculation_provenance"]["effective"]["coordination_bonds"]
     assert [record["use"] for record in records] == ["fixed_ion", "used"]
     assert records[0]["kappa"] is None and records[1]["kappa"] == 0.5
+
+
+@pytest.mark.parametrize("method", ["sqeqp", "sqeq0", "sqe"])
+@pytest.mark.parametrize("execution", ["cutoff", "cover"])
+def test_fragments_with_the_whole_complex_give_the_full_charges(
+    tmp_path: Path, method: str, execution: str
+) -> None:
+    # Zn2+ with two hydroxides, neutral as one part; every fragment contains all of it.
+    molecule = hydrated_zinc(as_bonds=False, waters=2, hydroxides=2)
+    linked = parameter_set(
+        tmp_path / "linked.json",
+        method,
+        [bond("H", "O", 1.0), bond("O", "Zn", 0.5, "coordination")],
+    )
+    full = chargefw.calculate(molecule, method=method, parameter_set=linked, execution="full")
+    reduced = chargefw.calculate(
+        molecule, method=method, parameter_set=linked, execution=cast(Any, execution), radius=12.0
+    )
+    assert values(full)[0] != 2.0
+    np.testing.assert_allclose(values(reduced), values(full), rtol=0.0, atol=1e-10)
+
+
+@pytest.mark.parametrize("method", ["sqeqp", "sqeq0"])
+@pytest.mark.parametrize("execution", ["cutoff", "cover"])
+def test_fragments_that_cut_the_complex_use_coordination_bonds_as_bonds(
+    tmp_path: Path, method: str, execution: str
+) -> None:
+    # With the oxygens 6 Å from the zinc, a radius of 8 Å around an atom of one water leaves the
+    # other waters out. The same links as ordinary bonds give the charges to compare with, atom by
+    # atom. A fluoride has a coordination bond to the zinc that no entry matches, so it stays a part
+    # of its own and keeps its charge.
+    elements = ("H", "O", "F", "Zn")
+    ordinary = parameter_set(
+        tmp_path / "o.json", method, [bond("H", "O", 1.0), bond("O", "Zn", 0.5)], elements
+    )
+    coordinated = parameter_set(
+        tmp_path / "c.json",
+        method,
+        [bond("H", "O", 1.0), bond("O", "Zn", 0.5, "coordination")],
+        elements,
+    )
+    as_bonds, as_links = (
+        chargefw.calculate(
+            hydrated_zinc(as_bonds=kind, distance=6.0, fluoride=True),
+            method=method,
+            parameter_set=parameters,
+            execution=cast(Any, execution),
+            radius=8.0,
+        )
+        for kind, parameters in ((True, ordinary), (False, coordinated))
+    )
+    assert values(as_links).tobytes() == values(as_bonds).tobytes()
+    assert values(as_links)[-1] == pytest.approx(-1.0, abs=1e-12)
+    assert values(as_links)[:-1].sum() == pytest.approx(2.0)
+
+    full = chargefw.calculate(
+        hydrated_zinc(as_bonds=False, distance=6.0, fluoride=True),
+        method=method,
+        parameter_set=coordinated,
+        execution="full",
+    )
+    assert not np.allclose(values(as_links), values(full), rtol=0.0, atol=1e-6)
+    assert values(as_links)[0] != 2.0
 
 
 def delre_set(path: Path, bonds: list[dict[str, Any]]) -> chargefw.ParameterSet:
@@ -296,20 +416,12 @@ def test_methods_without_coordination_bonds_reject_sets_with_entries(tmp_path: P
     assert "coordination" in issues[0].message
 
 
-def test_what_does_not_handle_coordination_bonds_refuses(tmp_path: Path) -> None:
+def test_fitting_refuses_coordination_bonds(tmp_path: Path) -> None:
     molecule = hydrated_zinc(as_bonds=False)
 
     coordinated = parameter_set(
         tmp_path / "c.json", "sqeqp", [bond("H", "O", 1.0), bond("O", "Zn", 0.5, "coordination")]
     )
-    cutoff = chargefw.assess(
-        molecule, method="sqeqp", parameter_set=coordinated, execution="cutoff", radius=12.0
-    )
-    assert cutoff.default_plan is None
-    assert "unsupported_execution_mode" in [
-        str(issue.kind) for rejection in cutoff.rejections for issue in rejection.issues
-    ]
-
     plan = chargefw.assess(
         molecule, method="sqeqp", parameter_set=coordinated, execution="full"
     ).default_plan

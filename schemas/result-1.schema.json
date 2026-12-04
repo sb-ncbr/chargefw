@@ -332,7 +332,7 @@
         "atom_indices": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 2, "maxItems": 2, "description": "Zero-based atom indices of the two atoms in the original input molecule." },
         "use": {
           "anyOf": [
-            { "const": "used", "description": "The calculation included the coordination bond as a link along which charge can move." },
+            { "const": "used", "description": "The calculation included the coordination bond as a link along which charge can move; in cutoff and cover execution, in each fragment that contains both atoms." },
             { "const": "no_entry", "description": "The parameter set has no entry for the coordination bond." },
             { "const": "fixed_ion", "description": "An atom of the coordination bond is a fixed ion." },
             { "type": "string", "description": "A value added by a later 1.x version." }

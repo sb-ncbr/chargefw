@@ -460,7 +460,9 @@ class CoordinationBondRecord:
     ``use`` is ``"used"`` when the calculation included it as a link, with the bond entry it matched
     (``parameter_entry_index``, in the parameter set's bond entries) and that entry's ``kappa``;
     ``"no_entry"`` when the parameter set has no entry for it; ``"fixed_ion"`` when one of its atoms
-    is a fixed ion. ``atom_indices`` are atom indices in the input molecule.
+    is a fixed ion. ``atom_indices`` are atom indices in the input molecule. In cutoff and cover
+    execution, a used bond joins the bonded part of its two atoms, and each fragment that contains
+    both atoms moves charge along it.
     """
 
     molecule_index: int

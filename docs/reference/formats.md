@@ -650,4 +650,6 @@ and the molecules have coordination bonds, `effective` also has `coordination_bo
 coordination bond, with `molecule_index`, `atom_indices` in the input molecule, and `use`, which is
 `used` when the calculation included it as a link, `no_entry` when the set has no entry for it, or
 `fixed_ion` when one of its atoms is a fixed ion. A used bond also gives the `parameter_entry_index`
-of its bond entry and its `kappa`; for the others both are `null`.
+of its bond entry and its `kappa`; for the others both are `null`. In cutoff and cover execution, a
+used bond joins the bonded part of its two atoms, and each fragment that contains both atoms moves
+charge along it.

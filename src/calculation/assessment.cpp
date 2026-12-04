@@ -371,27 +371,6 @@ auto AssessmentResult::assess_prepared(
     const auto consider_mode = [&state, &plans, &resource_policy, &policy_for, &append_rejection](
                                    const methods::ApplicableMethod& candidate,
                                    const ExecutionMode mode, const bool permit_warnings) {
-        // Cutoff and cover fragments are built from the bonds alone, so they would leave out the
-        // coordination bonds that the parameter set matched.
-        if (mode != ExecutionMode::full) {
-            for (std::size_t index = 0; index < candidate.classifications.size(); ++index) {
-                const auto entries =
-                    candidate.classifications[index].coordination().parameter_entry_indices();
-                if (std::ranges::any_of(entries,
-                                        [](const auto& entry) { return entry.has_value(); })) {
-                    append_rejection(
-                        candidate, mode,
-                        detail::ExecutionAssessment{
-                            .availability = detail::ExecutionAvailability::unsupported,
-                            .issues = {{.kind = ExecutionIssueKind::unsupported_execution_mode,
-                                        .message = "coordination bonds are calculated only in full "
-                                                   "execution, not in " +
-                                                   std::string{to_string(mode)} + " execution",
-                                        .molecule_index = index}}});
-                    return;
-                }
-            }
-        }
         auto assessment = detail::assess_execution(*candidate.method, state->prepared_molecules,
                                                    resource_policy, mode);
         if (assessment.availability == detail::ExecutionAvailability::unsupported ||
