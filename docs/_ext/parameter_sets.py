@@ -10,6 +10,7 @@ ATOM_TYPES = {
     "hbo": "element, highest bond order",
     "bonded": "element, bonded neighbors",
     "degree": "element, number of bonded neighbors",
+    "group": "element, ionized group",
 }
 BOND_SYMBOLS = {"1": "–", "2": "=", "3": "≡"}
 METADATA = re.compile(r"MethodMetadata\s+metadata\{(.*?)\};", re.DOTALL)

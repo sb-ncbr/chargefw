@@ -21,7 +21,8 @@ Collection: paracetamol.sdf (1 molecule(s))
 ```
 
 `hbo` distinguishes atoms by their highest bond order; `plain` only by element, `bonded` by their
-bonded neighbors, and `degree` by the number of them. For PDB and mmCIF, the selection, bond, and conformer options of
+bonded neighbors, `degree` by the number of them, and `group` marks carboxylate oxygens and
+guanidinium nitrogens. For PDB and mmCIF, the selection, bond, and conformer options of
 [reading molecules](../interfaces/python.md#reading-molecules) are available as command-line options.
 
 Download {download}`inspect_molecules.py`.

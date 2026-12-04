@@ -6,10 +6,12 @@
 #include "parameters/classification/type_keys.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -69,6 +71,67 @@ auto bonded_elements_type(const features::TopologyFeatures& topology, const std:
     return type;
 }
 
+// An atom of a group pattern: its element (atomic number) and number of bonded atoms.
+struct Site {
+    int atomic_number;
+    std::size_t neighbors;
+};
+
+constexpr auto carbon = 6;
+constexpr auto nitrogen = 7;
+constexpr auto oxygen = 8;
+
+constexpr Site terminal_oxygen{.atomic_number = oxygen, .neighbors = 1};
+constexpr Site trigonal_carbon{.atomic_number = carbon, .neighbors = 3};
+constexpr Site trivalent_nitrogen{.atomic_number = nitrogen, .neighbors = 3};
+
+// A member atom on a center that has exactly `count` such members.
+struct GroupPattern {
+    std::string_view name;
+    Site member;
+    Site center;
+    std::size_t count;
+};
+
+// The charged forms of ionizable groups whose atoms have the same neighbour elements as common
+// neutral ones. With explicit hydrogens the protonation state shows in the numbers of bonded
+// atoms, so no drawing (bond orders, placement of formal charges) is consulted: a carboxylic acid
+// has one terminal oxygen, carbonate three, and neutral guanidine a nitrogen with two neighbours.
+constexpr std::array group_patterns{
+    GroupPattern{
+        .name = "carboxylate", .member = terminal_oxygen, .center = trigonal_carbon, .count = 2},
+    GroupPattern{
+        .name = "guanidinium", .member = trivalent_nitrogen, .center = trigonal_carbon, .count = 3},
+};
+
+auto matches(const features::TopologyFeatures& topology, const std::size_t atom_index,
+             const Site site) -> bool {
+    return topology.molecule().atom(atom_index).atomic_number() == site.atomic_number &&
+           topology.degree(atom_index) == site.neighbors;
+}
+
+// The group an atom is a member of, or "" for none.
+auto ionizable_group_type(const features::TopologyFeatures& topology, const std::size_t atom_index)
+    -> std::string {
+    for (const auto& group : group_patterns) {
+        if (!matches(topology, atom_index, group.member)) {
+            continue;
+        }
+        for (const auto center : topology.neighbor_indices(atom_index)) {
+            if (!matches(topology, center, group.center)) {
+                continue;
+            }
+            const auto members = std::ranges::count_if(
+                topology.neighbor_indices(center),
+                [&](const std::size_t other) { return matches(topology, other, group.member); });
+            if (static_cast<std::size_t>(members) == group.count) {
+                return std::string{group.name};
+            }
+        }
+    }
+    return "";
+}
+
 auto atom_type_for(const features::TopologyFeatures& topology, const std::size_t atom_index,
                    const AtomParameterClassificationKind classification, const bool permissive)
     -> std::string {
@@ -84,6 +147,9 @@ auto atom_type_for(const features::TopologyFeatures& topology, const std::size_t
 
     case AtomParameterClassificationKind::bonded_count:
         return std::to_string(topology.degree(atom_index));
+
+    case AtomParameterClassificationKind::ionizable_group:
+        return ionizable_group_type(topology, atom_index);
     }
 
     throw std::logic_error{"unknown atom parameter classification"};

@@ -9,29 +9,53 @@ from pathlib import Path
 
 import chargefw
 
-CLASSIFIERS = ("plain", "hbo", "bonded", "degree")
+CLASSIFIERS = ("plain", "hbo", "bonded", "degree", "group")
 
 
 def atom_types(molecule: chargefw.Molecule, classifier: str) -> list[tuple[str, str]]:
     """Return the element and classifier type of every atom, following the parameter-set format."""
 
     symbols = [chargefw.periodic_table[number].symbol for number in molecule.atomic_numbers]
-    neighbors: list[list[str]] = [[] for _ in symbols]
+    neighbors: list[list[int]] = [[] for _ in symbols]
     highest_order = [0] * len(symbols)
     for first, second, order in molecule.bonds:
-        neighbors[first].append(symbols[second])
-        neighbors[second].append(symbols[first])
+        neighbors[first].append(int(second))
+        neighbors[second].append(int(first))
         highest_order[first] = max(highest_order[first], int(order))
         highest_order[second] = max(highest_order[second], int(order))
+
+    degree = [len(bonded) for bonded in neighbors]
+
+    def group(atom: int) -> str:
+        """Carboxylate O or guanidinium N, from the bonded atoms alone."""
+        if symbols[atom] == "O" and degree[atom] == 1:
+            carbon = neighbors[atom][0]
+            terminal_oxygens = sum(
+                symbols[other] == "O" and degree[other] == 1 for other in neighbors[carbon]
+            )
+            if symbols[carbon] == "C" and degree[carbon] == 3 and terminal_oxygens == 2:
+                return "carboxylate"
+        if symbols[atom] == "N" and degree[atom] == 3:
+            for carbon in neighbors[atom]:
+                nitrogens = sum(
+                    symbols[other] == "N" and degree[other] == 3 for other in neighbors[carbon]
+                )
+                if symbols[carbon] == "C" and degree[carbon] == 3 and nitrogens == 3:
+                    return "guanidinium"
+        return ""
 
     if classifier == "plain":
         types = ["*"] * len(symbols)
     elif classifier == "hbo":
         types = [str(order) for order in highest_order]
+    elif classifier == "bonded":
+        types = ["".join(sorted(symbols[other] for other in bonded)) for bonded in neighbors]
     elif classifier == "degree":
         types = [str(len(bonded)) for bonded in neighbors]
+    elif classifier == "group":
+        types = [group(atom) for atom in range(len(symbols))]
     else:
-        types = ["".join(sorted(bonded)) for bonded in neighbors]
+        raise ValueError(f"unknown classifier {classifier!r}")
     return list(zip(symbols, types))
 
 
@@ -70,7 +94,7 @@ def inspect_molecules(
             continue
         counts = Counter(atom_types(molecule, classifier))
         for (symbol, atom_type), count in sorted(counts.items()):
-            # An atom without bonds has an empty bonded type; quote it to keep it visible.
+            # An empty type (no bonds, or no group) is quoted to keep it visible.
             shown_type = atom_type or '""'
             print(f"    {symbol:<3} {classifier}={shown_type}: {count}")
 

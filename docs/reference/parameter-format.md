@@ -121,6 +121,7 @@ Atom keys support these classifiers:
 | `hbo` | The highest order of the atom's bonds, as a string; `"0"` for an atom without bonds | An atom with a double bond has type `"2"` |
 | `bonded` | The element symbols of the bonded atoms, one per bond, in alphabetical order; `""` for an atom without bonds | Carbon bonded to C, N, and O has type `"CNO"`; a methyl carbon bonded to another carbon `"CHHH"` |
 | `degree` | The number of bonded atoms, as a string; `"0"` for an atom without bonds | Carbon bonded to C, N, and O has type `"3"`; a methyl carbon `"4"` |
+| `group` | The ionized group the atom belongs to, from connectivity alone (explicit hydrogens): `"carboxylate"` (a terminal O on a C with three neighbors, two of them terminal O: also the CO₂⁻ of a carbamate or bicarbonate anion, but not carbonate, whose C has three terminal O) or `"guanidinium"` (an N with three neighbors on a C bonded to three such N, as in arginine); `""` for other atoms, including the groups' central carbons | Both oxygens of a carboxylate have type `"carboxylate"` whichever oxygen the input charges; the oxygens of a carboxylic acid have type `""` |
 
 Bond keys support these classifiers:
 

@@ -100,6 +100,15 @@ def test_parameter_template_types_atoms_by_their_number_of_bonded_atoms() -> Non
     assert plan is not None
 
 
+def test_parameter_template_types_atoms_by_their_ionized_group() -> None:
+    template = make_parameter_template(water(), "sqeqp", atom_types="group")
+
+    assert [(key.element, key.classifier, key.type) for key in template.atom_keys] == [
+        ("H", "group", ""),
+        ("O", "group", ""),
+    ]
+
+
 def test_parameter_template_rejects_bundled_ids_and_methods_without_parameters() -> None:
     with pytest.raises(ValueError, match="bundled"):
         make_parameter_template(water(), "eem", atom_types="plain", id="EEM_Baek1991")
