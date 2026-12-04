@@ -392,6 +392,48 @@ TEST_CASE("parameter set loads named unordered bond keys", "[parameters][io]") {
     CHECK(parameter_set.bond().parameter(0, "kappa") == 1.0);
 }
 
+TEST_CASE("parameter set loads and saves degree atom keys", "[parameters][io]") {
+    std::istringstream input{std::string{R"json(
+{
+  "metadata": {"id": "degree", "name": "Degree", "method": "sqeqp"},
+  "bond": {
+    "names": ["kappa"],
+    "data": [
+      {
+        "key": {
+          "atoms": [
+            {"element": "C", "classifier": "degree", "type": "3"},
+            {"element": "O", "classifier": "degree", "type": "1"}
+          ],
+          "bond": {"classifier": "plain", "type": "*"}
+        },
+        "values": [1.0]
+      }
+    ]
+  }
+}
+)json"}};
+    const auto parameter_set = parameters::load_parameter_set_json(input);
+
+    REQUIRE(parameter_set.bond().size() == 1);
+    const auto& key = parameter_set.bond()[0].key;
+    CHECK(key.first_atom.classification ==
+          parameters::AtomParameterClassificationKind::bonded_count);
+    CHECK(key.first_atom.type == "3");
+
+    std::stringstream output;
+    parameters::save_parameter_set_json(parameter_set, output);
+    const auto reloaded = parameters::load_parameter_set_json(output);
+    REQUIRE(reloaded.bond().size() == 1);
+    const auto& saved = reloaded.bond()[0].key;
+    CHECK(saved.first_atom.classification ==
+          parameters::AtomParameterClassificationKind::bonded_count);
+    CHECK(saved.first_atom.type == "3");
+    CHECK(saved.second_atom.classification ==
+          parameters::AtomParameterClassificationKind::bonded_count);
+    CHECK(saved.second_atom.type == "1");
+}
+
 namespace {
 
 auto round_trip(const parameters::ParameterSet& set) -> parameters::ParameterSet {

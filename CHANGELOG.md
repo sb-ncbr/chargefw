@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Parameter sets
+
+- New atom classifier `degree`: an atom's type is its number of bonded atoms. A parameter set can
+  use it for atom entries and for the atoms of bond entries, for example as a coarser entry behind
+  `bonded` entries. `make_parameter_template()` accepts `atom_types="degree"`.
+
 ## 3.0.0
 
 ChargeFW 3.0.0 is the first release of ChargeFW 3, the successor of

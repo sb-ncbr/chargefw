@@ -128,6 +128,68 @@ TEST_CASE("parameter classifier maps mixed element fragment atoms", "[parameters
     CHECK(mixed_classification.atom()[3] == 3);
 }
 
+TEST_CASE("parameter classifier types atoms by their number of bonded atoms",
+          "[parameters][classifier]") {
+    const auto mixed = make_c_cl_f_h_fragment();
+    const auto degree = parameters::AtomParameterClassificationKind::bonded_count;
+    const auto plain = parameters::BondParameterClassificationKind::plain;
+
+    // A detailed entry that matches nothing, then neighbour counts, then a wildcard element: the
+    // first matching entry wins, so the order of the entries is the order of the fallbacks.
+    const parameters::ParameterSet parameter_set{
+        test_metadata(),
+        {},
+        parameters::AtomParameters{
+            {{.key = chargefw::test::atom_key(
+                  6, parameters::AtomParameterClassificationKind::bonded_elements, "CCH"),
+              .parameters = {{.name = "value", .value = 1.0}}},
+             {.key = chargefw::test::atom_key(6, degree, "3"),
+              .parameters = {{.name = "value", .value = 2.0}}},
+             {.key = chargefw::test::atom_key(0, degree, "1"),
+              .parameters = {{.name = "value", .value = 3.0}}}}},
+        parameters::BondParameters{
+            {{.key = {.first_atom = chargefw::test::atom_key(17, degree, "1"),
+                      .second_atom = chargefw::test::atom_key(6, degree, "3"),
+                      .bond = bond_type_key(plain, "*")},
+              .parameters = {{.name = "value", .value = 4.0}}},
+             {.key = {.first_atom = chargefw::test::plain_atom_key(0),
+                      .second_atom = chargefw::test::plain_atom_key(0),
+                      .bond = bond_type_key(plain, "*")},
+              .parameters = {{.name = "value", .value = 5.0}}}}}};
+
+    const auto classification = classify(mixed, parameter_set);
+
+    REQUIRE(classification.atom().size() == 4);
+    CHECK(classification.atom()[0] == 1);
+    CHECK(classification.atom()[1] == 2);
+    CHECK(classification.atom()[2] == 2);
+    CHECK(classification.atom()[3] == 2);
+
+    REQUIRE(classification.bond().size() == 3);
+    CHECK(classification.bond()[0] == 0);
+    CHECK(classification.bond()[1] == 1);
+    CHECK(classification.bond()[2] == 1);
+
+    const parameters::ParameterSet lone_parameters{
+        test_metadata(),
+        {},
+        parameters::AtomParameters{{{.key = chargefw::test::atom_key(8, degree, "0"),
+                                     .parameters = {{.name = "value", .value = 1.0}}}}}};
+    CHECK(classify(make_lone_oxygen(), lone_parameters).atom()[0] == 0);
+
+    // The count of bonded atoms, not the sum of bond orders: both atoms of a double bond have one.
+    const parameters::ParameterSet carbonyl_parameters{
+        test_metadata(),
+        {},
+        parameters::AtomParameters{{{.key = chargefw::test::atom_key(0, degree, "2"),
+                                     .parameters = {{.name = "value", .value = 1.0}}},
+                                    {.key = chargefw::test::atom_key(0, degree, "1"),
+                                     .parameters = {{.name = "value", .value = 2.0}}}}}};
+    const auto carbonyl = classify(make_carbonyl(), carbonyl_parameters);
+    CHECK(carbonyl.atom()[0] == 1);
+    CHECK(carbonyl.atom()[1] == 1);
+}
+
 TEST_CASE("parameter classifier uses permissive bond-order fallback only when requested",
           "[parameters][classifier]") {
     const auto carbonyl = make_carbonyl();

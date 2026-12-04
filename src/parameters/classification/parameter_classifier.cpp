@@ -81,6 +81,9 @@ auto atom_type_for(const features::TopologyFeatures& topology, const std::size_t
 
     case AtomParameterClassificationKind::bonded_elements:
         return bonded_elements_type(topology, atom_index);
+
+    case AtomParameterClassificationKind::bonded_count:
+        return std::to_string(topology.degree(atom_index));
     }
 
     throw std::logic_error{"unknown atom parameter classification"};

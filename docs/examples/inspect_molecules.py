@@ -9,7 +9,7 @@ from pathlib import Path
 
 import chargefw
 
-CLASSIFIERS = ("plain", "hbo", "bonded")
+CLASSIFIERS = ("plain", "hbo", "bonded", "degree")
 
 
 def atom_types(molecule: chargefw.Molecule, classifier: str) -> list[tuple[str, str]]:
@@ -28,6 +28,8 @@ def atom_types(molecule: chargefw.Molecule, classifier: str) -> list[tuple[str, 
         types = ["*"] * len(symbols)
     elif classifier == "hbo":
         types = [str(order) for order in highest_order]
+    elif classifier == "degree":
+        types = [str(len(bonded)) for bonded in neighbors]
     else:
         types = ["".join(sorted(bonded)) for bonded in neighbors]
     return list(zip(symbols, types))
