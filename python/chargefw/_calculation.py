@@ -16,6 +16,7 @@ from ._calculation_values import (
     CalculationSettings,
     CalculationTimings,
     ChargeIssue,
+    CoordinationBondRecord,
     ExecutedPlan,
     Execution,
     FixedIons,
@@ -50,6 +51,7 @@ __all__ = [
     "CalculationResult",
     "CalculationSettings",
     "CalculationTimings",
+    "CoordinationBondRecord",
     "ExecutedPlan",
     "FixedAtomCharge",
     "FixedIons",
@@ -88,6 +90,7 @@ set_public_module(
     ResourceEstimate,
     FixedIons,
     FixedAtomCharge,
+    CoordinationBondRecord,
 )
 
 _bundled_parameter_catalog: _native_parameters._NativeParameterCatalog | None = None

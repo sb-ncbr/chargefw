@@ -16,6 +16,7 @@
 #include <chargefw/methods/method.h>
 #include <chargefw/parameters/models/parameter_set.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <optional>
@@ -73,6 +74,62 @@ class ComputationFinishedEmitter {
                                   target.sources.end());
     }
     return provenance;
+}
+
+// One record per coordination bond of the input molecules, for a method that supports
+// coordination bonds and a parameter set with entries for them. The classifications describe the
+// active molecules; the partition maps their coordination bonds back to the input.
+[[nodiscard]] auto make_coordination_records(const core::MoleculeCollection& molecules,
+                                             const methods::ApplicableMethod& selected,
+                                             const detail::FixedChargePartition* partition)
+    -> std::vector<CoordinationBondRecord> {
+    auto records = std::vector<CoordinationBondRecord>{};
+    if (!selected.method->requirements().supports_coordination_bonds ||
+        selected.parameter_set == nullptr ||
+        std::ranges::none_of(selected.parameter_set->bond().entries(), [](const auto& entry) {
+            return entry.key.bond.classification ==
+                   parameters::BondParameterClassificationKind::coordination;
+        })) {
+        return records;
+    }
+    const auto& bond_entries = selected.parameter_set->bond();
+    for (std::size_t molecule_index = 0; molecule_index < molecules.size(); ++molecule_index) {
+        const auto& molecule = molecules[molecule_index];
+        const auto count = molecule.coordination_bond_count();
+        if (count == 0) {
+            continue;
+        }
+        auto active_of_source = std::vector<std::optional<std::size_t>>(count);
+        if (partition != nullptr) {
+            const auto& active = partition->targets.at(molecule_index).active_coordination_indices;
+            for (std::size_t active_index = 0; active_index < active.size(); ++active_index) {
+                active_of_source.at(active[active_index]) = active_index;
+            }
+        } else {
+            for (std::size_t index = 0; index < count; ++index) {
+                active_of_source[index] = index;
+            }
+        }
+        const auto& classification = selected.classifications.at(molecule_index).coordination();
+        for (std::size_t index = 0; index < count; ++index) {
+            const auto& link = molecule.coordination_bonds()[index];
+            auto record = CoordinationBondRecord{.molecule_index = molecule_index,
+                                                 .first_atom_index = link.first_atom_index(),
+                                                 .second_atom_index = link.second_atom_index(),
+                                                 .use = CoordinationBondUse::fixed_ion};
+            if (active_of_source[index].has_value()) {
+                if (const auto entry = classification.entry(*active_of_source[index])) {
+                    record.use = CoordinationBondUse::used;
+                    record.parameter_entry_index = *entry;
+                    record.kappa = bond_entries.parameter(*entry, "kappa");
+                } else {
+                    record.use = CoordinationBondUse::no_entry;
+                }
+            }
+            records.push_back(record);
+        }
+    }
+    return records;
 }
 
 [[nodiscard]] auto
@@ -160,6 +217,18 @@ auto to_string(const ExecutionStatus value) -> std::string_view {
     throw std::invalid_argument{"unknown execution status"};
 }
 
+auto to_string(const CoordinationBondUse value) -> std::string_view {
+    switch (value) {
+    case CoordinationBondUse::used:
+        return "used";
+    case CoordinationBondUse::no_entry:
+        return "no_entry";
+    case CoordinationBondUse::fixed_ion:
+        return "fixed_ion";
+    }
+    throw std::invalid_argument{"unknown coordination bond use"};
+}
+
 auto calculate(const CalculationRequest& request) -> CalculationResult {
     return calculate_request(request);
 }
@@ -206,7 +275,9 @@ auto ExecutionPlan::execute(const parameters::ParameterSet* candidate,
         .warnings = warnings_,
         .fixed_ions = fixed_charge_partition == nullptr
                           ? std::nullopt
-                          : std::optional{make_fixed_ions_provenance(*fixed_charge_partition)}};
+                          : std::optional{make_fixed_ions_provenance(*fixed_charge_partition)},
+        .coordination_bonds =
+            make_coordination_records(state.molecules, selected, fixed_charge_partition)};
 
     const auto computation_started = std::chrono::steady_clock::now();
     auto status = ExecutionStatus::success;

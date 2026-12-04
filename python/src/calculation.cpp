@@ -146,6 +146,18 @@ auto effective_calculation(const calculation::EffectiveCalculation& effective) -
     } else {
         result["fixed_ions"] = nb::none();
     }
+    auto coordination = nb::list{};
+    for (const auto& record : effective.coordination_bonds) {
+        auto value = nb::dict{};
+        value["molecule_index"] = record.molecule_index;
+        value["first_atom_index"] = record.first_atom_index;
+        value["second_atom_index"] = record.second_atom_index;
+        value["use"] = std::string{calculation::to_string(record.use)};
+        value["parameter_entry_index"] = record.parameter_entry_index;
+        value["kappa"] = record.kappa;
+        coordination.append(std::move(value));
+    }
+    result["coordination_bonds"] = std::move(coordination);
     return result;
 }
 

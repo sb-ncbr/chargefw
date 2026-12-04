@@ -12,6 +12,7 @@ from ._types import (
     BondClassifier,
     CalculationPhase,
     ChargeIssueKind,
+    CoordinationBondUse,
     ExecutionIssueKind,
     ExecutionMode,
     ExecutionStatus,
@@ -85,6 +86,15 @@ class FixedIonsPayload(TypedDict):
     sources: list[FixedAtomChargePayload]
 
 
+class CoordinationBondRecordPayload(TypedDict):
+    molecule_index: int
+    first_atom_index: int
+    second_atom_index: int
+    use: CoordinationBondUse
+    parameter_entry_index: int | None
+    kappa: float | None
+
+
 class EffectiveCalculationPayload(TypedDict):
     method_id: str
     parameter_set_id: str | None
@@ -92,6 +102,7 @@ class EffectiveCalculationPayload(TypedDict):
     execution_policy: ExecutionPolicyPayload
     execution_issues: list[ExecutionIssuePayload]
     fixed_ions: FixedIonsPayload | None
+    coordination_bonds: list[CoordinationBondRecordPayload]
 
 
 class ExecutionPlanPayload(TypedDict):

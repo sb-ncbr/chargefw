@@ -6,11 +6,13 @@ from typing import Any, cast
 
 import chargefw
 import chargefw.io
+import jsonschema
 import numpy as np
 import pytest
 from chargefw.parameterization import Evaluator, make_parameter_template
 
 CIF_FIXTURES = Path(__file__).parents[1] / "fixtures" / "synthetic" / "cif"
+SCHEMAS = Path(__file__).parents[2] / "schemas"
 
 ATOM_VALUES = {"H": [2.0, 6.0, 0.6, 0.0], "O": [3.5, 5.0, 0.7, 0.0], "Zn": [1.0, 3.0, 0.9, 0.0]}
 
@@ -118,12 +120,22 @@ def test_coordination_bonds_move_charge_as_bonds_do(tmp_path: Path, method: str)
     assert values(as_links)[0] != 2.0
     assert values(as_links).sum() == pytest.approx(2.0)
 
+    plan = as_links.plan
+    assert plan is not None
+    assert [record.use for record in plan.coordination_bonds] == ["used"] * 4
+    assert {record.kappa for record in plan.coordination_bonds} == {0.5}
+    assert {record.parameter_entry_index for record in plan.coordination_bonds} == {1}
+    assert plan.coordination_bonds[0] == chargefw.CoordinationBondRecord(
+        molecule_index=0, atom_indices=(0, 1), use="used", parameter_entry_index=1, kappa=0.5
+    )
+
 
 def test_sets_without_a_matching_entry_leave_the_ion_alone(tmp_path: Path) -> None:
     molecule = hydrated_zinc(as_bonds=False)
     plain = parameter_set(tmp_path / "plain.json", "sqeqp", [bond("H", "O", 1.0)])
     result = chargefw.calculate(molecule, method="sqeqp", parameter_set=plain, execution="full")
     assert values(result)[0] == 2.0
+    assert result.plan is not None and result.plan.coordination_bonds == ()
 
     # The coordination bonds change no charge at all: the same atoms, bonds, and coordinates without
     # them give the same bits, for each split-charge method.
@@ -154,6 +166,9 @@ def test_sets_without_a_matching_entry_leave_the_ion_alone(tmp_path: Path) -> No
     )
     result = chargefw.calculate(molecule, method="sqeqp", parameter_set=other, execution="full")
     assert values(result)[0] == 2.0
+    assert result.plan is not None
+    assert {record.use for record in result.plan.coordination_bonds} == {"no_entry"}
+    assert {record.kappa for record in result.plan.coordination_bonds} == {None}
 
 
 def test_sqe_neutrality_follows_the_matched_coordination_bonds(tmp_path: Path) -> None:
@@ -236,6 +251,16 @@ def test_fixed_ions_keep_their_coordination_bonds_out(tmp_path: Path) -> None:
     )
     assert values(result)[3] == 2.0
     assert values(result)[4] != 0.0
+
+    assert result.plan is not None
+    uses = {record.atom_indices: record.use for record in result.plan.coordination_bonds}
+    assert uses == {(3, 0): "fixed_ion", (4, 0): "used"}
+
+    encoded = json.loads(chargefw.io.dumps(result, format="result-json"))
+    jsonschema.validate(encoded, json.loads((SCHEMAS / "result-1.schema.json").read_text()))
+    records = encoded["calculation_provenance"]["effective"]["coordination_bonds"]
+    assert [record["use"] for record in records] == ["fixed_ion", "used"]
+    assert records[0]["kappa"] is None and records[1]["kappa"] == 0.5
 
 
 def delre_set(path: Path, bonds: list[dict[str, Any]]) -> chargefw.ParameterSet:

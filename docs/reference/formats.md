@@ -644,3 +644,10 @@ With fixed ions, `effective` also has `fixed_ions`: one entry per residue name a
 `component_id`, the residue name (mmCIF label name first), the `charge`, and `instances`, each with
 the `molecule_index` and `atom_index` of one ion. An ion given in C++ without a residue name has
 `component_id: null`.
+
+When the parameter set has entries for [coordination bonds](parameter-format.md#coordination-bonds)
+and the molecules have coordination bonds, `effective` also has `coordination_bonds`: one entry per
+coordination bond, with `molecule_index`, `atom_indices` in the input molecule, and `use`, which is
+`used` when the calculation included it as a link, `no_entry` when the set has no entry for it, or
+`fixed_ion` when one of its atoms is a fixed ion. A used bond also gives the `parameter_entry_index`
+of its bond entry and its `kappa`; for the others both are `null`.

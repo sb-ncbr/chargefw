@@ -316,8 +316,41 @@
           }
         },
         "method_options": { "$ref": "#/$defs/methodOptions" },
-        "fixed_ions": { "$ref": "#/$defs/fixedIons" }
+        "fixed_ions": { "$ref": "#/$defs/fixedIons" },
+        "coordination_bonds": {
+          "type": "array",
+          "description": "Every coordination bond of the input molecules, when the method moves charge along coordination bonds and the parameter set has entries for them; absent otherwise.",
+          "items": { "$ref": "#/$defs/coordinationBond" }
+        }
       }
+    },
+    "coordinationBond": {
+      "type": "object",
+      "required": ["molecule_index", "atom_indices", "use", "parameter_entry_index", "kappa"],
+      "properties": {
+        "molecule_index": { "type": "integer", "minimum": 0, "description": "Zero-based molecule index in the original input collection." },
+        "atom_indices": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 2, "maxItems": 2, "description": "Zero-based atom indices of the two atoms in the original input molecule." },
+        "use": {
+          "anyOf": [
+            { "const": "used", "description": "The calculation included the coordination bond as a link along which charge can move." },
+            { "const": "no_entry", "description": "The parameter set has no entry for the coordination bond." },
+            { "const": "fixed_ion", "description": "An atom of the coordination bond is a fixed ion." },
+            { "type": "string", "description": "A value added by a later 1.x version." }
+          ]
+        },
+        "parameter_entry_index": { "oneOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }], "description": "Zero-based index of the matched entry among the parameter set's bond entries; null unless used." },
+        "kappa": { "oneOf": [{ "type": "number" }, { "type": "null" }], "description": "The matched entry's kappa; null unless used." }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "use": { "const": "used" } } },
+          "then": { "properties": { "parameter_entry_index": { "type": "integer" }, "kappa": { "type": "number" } } }
+        },
+        {
+          "if": { "properties": { "use": { "enum": ["no_entry", "fixed_ion"] } } },
+          "then": { "properties": { "parameter_entry_index": { "type": "null" }, "kappa": { "type": "null" } } }
+        }
+      ]
     },
     "fixedIons": {
       "type": "array",

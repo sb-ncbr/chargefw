@@ -263,6 +263,20 @@ constexpr auto metric_scale = 1000.0;
         if (value.fixed_ions.has_value()) {
             effective["fixed_ions"] = fixed_ions_json(*value.fixed_ions, result.inputs());
         }
+        if (!value.coordination_bonds.empty()) {
+            auto coordination = Json::array();
+            for (const auto& record : value.coordination_bonds) {
+                coordination.push_back(
+                    {{"molecule_index", record.molecule_index},
+                     {"atom_indices", {record.first_atom_index, record.second_atom_index}},
+                     {"use", calculation::to_string(record.use)},
+                     {"parameter_entry_index", record.parameter_entry_index.has_value()
+                                                   ? Json(*record.parameter_entry_index)
+                                                   : Json(nullptr)},
+                     {"kappa", record.kappa.has_value() ? Json(*record.kappa) : Json(nullptr)}});
+            }
+            effective["coordination_bonds"] = std::move(coordination);
+        }
     }
     Json encoded{{"requested", std::move(requested)}, {"effective", std::move(effective)}};
     if (execution_metrics.has_value()) {
