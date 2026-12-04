@@ -57,6 +57,15 @@ format](../reference/parameter-format.md):
 
 `bond_types` is `"plain"` (one type for each pair of atom types) or `"bo"` (also split by bond order).
 
+Molecules read from structure files can carry [coordination bonds](../guide/methods.md#coordination-bonds)
+between metal ions and their ligands. A template leaves them out: each ion is then a bonded part of
+its own, which keeps its formal charge in SQE+q0 and SQE+qp and which SQE rejects when that charge
+is not zero.
+With `coordination_bonds=True`, for SQE, SQE+q0, and SQE+qp, the template also has a bond entry for
+every pair of atom types that a coordination bond joins, and the fit includes the `kappa` of these
+entries. The atom types of such an entry come from the bonds alone, so a metal ion without bonds is
+`Zn/0` with `"hbo"`.
+
 Finer types can describe more chemistry, but each type has its own values, and those need enough
 atoms of that type in your molecules to be determined. With `"bonded"`, a type that occurs in only one
 or two molecules is common; its values then fit those few atoms rather than the chemistry. Start with
@@ -150,11 +159,14 @@ one.
 
 In the SQE methods, a *terminal* type, one whose atoms all have exactly one bond in your molecules
 (hydrogen, usually halogens, often a carbonyl oxygen), has another: such an atom exchanges charge only
-through its bond, so its hardness and the `kappa` of its bonds act only as a sum. When those bonds
+through its bond, so its hardness and the `kappa` of its bonds act only as a sum. A coordination bond
+that the parameter set has an entry for counts as a bond here. When those bonds
 have parameter entries of their own, as in a template, the profile holds the hardness of the terminal
 type at its stability limit and raises the `kappa` of its bonds by the difference, which leaves every
 charge unchanged, also of your start. This costs no accuracy, and it makes the fitted values
-reproducible. The width of a terminal type is still fitted.
+reproducible. The width of a terminal type is still fitted. A bond entry that is also used in a
+molecule with [fixed ions](../guide/fixed-ions.md) is left as it is, and the hardness of its
+terminal type is then fitted.
 
 The limits keep the values where the method works. In the SQE methods, too small a hardness lets
 charge flow without limit; the profile fits each hardness so that √π·hardness·width ≥ 1, which keeps

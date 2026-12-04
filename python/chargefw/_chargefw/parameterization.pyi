@@ -34,6 +34,7 @@ def _make_parameter_template_catalog(
     atom_types: AtomClassifier,
     bond_types: TemplateBondClassifier,
     id: str,
+    coordination_bonds: bool,
 ) -> _NativeParameterCatalog: ...
 def _parameter_values(
     catalog: _NativeParameterCatalog, id: str

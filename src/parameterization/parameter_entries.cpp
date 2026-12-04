@@ -29,15 +29,6 @@ using calculation::detail::AssessmentAccess;
         throw std::invalid_argument{"method '" + std::string{plan.method().id()} +
                                     "' has no parameters"};
     }
-    // The counts and derivatives fitting uses cover the bonds only.
-    for (const auto& classification : AssessmentAccess::classifications(plan)) {
-        if (std::ranges::any_of(classification.coordination().parameter_entry_indices(),
-                                [](const auto& entry) { return entry.has_value(); })) {
-            throw std::invalid_argument{
-                "fitting does not handle coordination bonds yet, but the plan's parameter set "
-                "matches some"};
-        }
-    }
     return *set;
 }
 
@@ -54,6 +45,11 @@ auto entry_counts(const calculation::ExecutionPlan& plan) -> EntryCounts {
         }
         for (const auto entry : classification.bond().parameter_entry_indices()) {
             ++result.bonds[entry];
+        }
+        for (const auto& entry : classification.coordination().parameter_entry_indices()) {
+            if (entry.has_value()) {
+                ++result.bonds[*entry];
+            }
         }
     }
     return result;
@@ -110,42 +106,80 @@ auto single_bond_entries(const calculation::ExecutionPlan& plan) -> std::vector<
     auto mixed = std::vector<bool>(set.bond().size(), false);
     auto bonds_of = std::vector<std::vector<std::size_t>>(set.atom().size());
 
+    // A link is a bond, or a coordination bond that the parameter set matched: what charge moves
+    // along. `entry` is its bond entry, absent for a bond of a set without bond entries.
+    struct Link {
+        std::size_t first;
+        std::size_t second;
+        std::optional<std::size_t> entry;
+    };
+
     for (std::size_t index = 0; index < classifications.size(); ++index) {
         const auto& molecule = molecules.at(index);
         const auto atoms = classifications[index].atom().parameter_entry_indices();
         const auto bonds = classifications[index].bond().parameter_entry_indices();
+        const auto& coordination = classifications[index].coordination();
         // With fixed ions, the classification covers the calculated part, not the molecule.
         const auto aligned = atoms.size() == molecule.atom_count() &&
                              (bonds.empty() || bonds.size() == molecule.bond_count());
-        auto degree = std::vector<std::size_t>(molecule.atom_count(), 0);
+        if (!aligned) {
+            // Its atoms and links are not looked at, so neither its atom entries nor its bond
+            // entries are known to follow single-bonded atoms.
+            for (const auto atom : atoms) {
+                matched[atom] = true;
+                single_bonded[atom] = false;
+            }
+            for (const auto entry : bonds) {
+                mixed[entry] = true;
+            }
+            for (const auto& entry : coordination.parameter_entry_indices()) {
+                if (entry.has_value()) {
+                    mixed[*entry] = true;
+                }
+            }
+            continue;
+        }
+
+        auto links = std::vector<Link>{};
+        links.reserve(molecule.bond_count());
         for (std::size_t bond = 0; bond < molecule.bond_count(); ++bond) {
-            ++degree[molecule.bond(bond).first_atom_index()];
-            ++degree[molecule.bond(bond).second_atom_index()];
+            links.push_back({.first = molecule.bond(bond).first_atom_index(),
+                             .second = molecule.bond(bond).second_atom_index(),
+                             .entry = bonds.empty() ? std::nullopt : std::optional{bonds[bond]}});
+        }
+        for (std::size_t link = 0; link < molecule.coordination_bond_count(); ++link) {
+            if (const auto entry = coordination.entry(link)) {
+                links.push_back({.first = molecule.coordination_bonds()[link].first_atom_index(),
+                                 .second = molecule.coordination_bonds()[link].second_atom_index(),
+                                 .entry = entry});
+            }
+        }
+        auto degree = std::vector<std::size_t>(molecule.atom_count(), 0);
+        for (const auto& link : links) {
+            ++degree[link.first];
+            ++degree[link.second];
         }
         for (std::size_t atom = 0; atom < atoms.size(); ++atom) {
             matched[atoms[atom]] = true;
-            if (!aligned || degree[atom] != 1) {
+            if (degree[atom] != 1) {
                 single_bonded[atoms[atom]] = false;
             }
         }
-        if (!aligned) {
-            continue;
-        }
-        for (std::size_t bond = 0; bond < molecule.bond_count(); ++bond) {
-            const auto first = molecule.bond(bond).first_atom_index();
-            const auto second = molecule.bond(bond).second_atom_index();
-            const auto ends =
-                static_cast<int>(degree[first] == 1) + static_cast<int>(degree[second] == 1);
+        for (const auto& link : links) {
+            const auto ends = static_cast<int>(degree[link.first] == 1) +
+                              static_cast<int>(degree[link.second] == 1);
             if (ends == 2) {
-                // Both atoms have one bond, as in HCl, also without bond parameters.
-                single_bonded[atoms[first]] = false;
-                single_bonded[atoms[second]] = false;
+                // Both atoms have one link, as in HCl, also without bond parameters.
+                single_bonded[atoms[link.first]] = false;
+                single_bonded[atoms[link.second]] = false;
             }
-            if (bonds.empty()) {
+            if (!link.entry.has_value()) {
                 continue;
             }
-            const auto end = ends != 1 ? none : degree[first] == 1 ? atoms[first] : atoms[second];
-            const auto entry = bonds[bond];
+            const auto end = ends != 1                 ? none
+                             : degree[link.first] == 1 ? atoms[link.first]
+                                                       : atoms[link.second];
+            const auto entry = *link.entry;
             if (end != none) {
                 bonds_of[end].push_back(entry);
             }

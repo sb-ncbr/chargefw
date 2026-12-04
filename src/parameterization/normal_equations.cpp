@@ -139,7 +139,16 @@ struct TargetTerms {
         });
     const auto active = linearized->charges();
     const auto atom_count = molecule.molecule().atom_count();
-    const auto bond_count = molecule.molecule().bond_count();
+    // The bond entry of each link along which the method moves charge: the bonds, then the
+    // coordination bonds that the parameter set matched, as in ParameterColumns.
+    const auto bond_entries = classification.bond().parameter_entry_indices();
+    auto link_entries = std::vector<std::size_t>{bond_entries.begin(), bond_entries.end()};
+    for (const auto& entry : classification.coordination().parameter_entry_indices()) {
+        if (entry.has_value()) {
+            link_entries.push_back(*entry);
+        }
+    }
+    const auto link_count = link_entries.size();
     if (active.size() != atom_count) {
         throw std::runtime_error{"method '" + std::string{selected.method->id()} + "' produced " +
                                  std::to_string(active.size()) + " charges for " +
@@ -177,8 +186,8 @@ struct TargetTerms {
         }
     }
     for (const auto& entries : table.bond) {
-        for (std::size_t bond = 0; bond < bond_count; ++bond) {
-            add(entries[classification.bond()[bond]]);
+        for (const auto entry : link_entries) {
+            add(entries[entry]);
         }
     }
     for (const auto slot : table.common) {
@@ -211,7 +220,7 @@ struct TargetTerms {
         columns.atom.push_back(locals(entries, classification.atom(), atom_count));
     }
     for (const auto& entries : table.bond) {
-        columns.bond.push_back(locals(entries, classification.bond(), bond_count));
+        columns.bond.push_back(locals(entries, link_entries, link_count));
     }
     for (const auto slot : table.common) {
         columns.common.push_back(slot == no_slot ? detail::ParameterColumns::none : local[slot]);
@@ -286,14 +295,6 @@ auto normal_equations(const calculation::ExecutionPlan& plan,
     if (plan.policy().mode() != calculation::ExecutionMode::full) {
         throw std::invalid_argument{"normal equations need full execution, but the plan uses " +
                                     std::string{to_string(plan.policy().mode())}};
-    }
-    for (const auto& classification : selected.classifications) {
-        if (std::ranges::any_of(classification.coordination().parameter_entry_indices(),
-                                [](const auto& entry) { return entry.has_value(); })) {
-            throw std::invalid_argument{
-                "normal equations do not handle coordination bonds yet, but "
-                "the plan's parameter set matches some"};
-        }
     }
     const auto requirements = selected.method->requirements();
     const auto* derivatives = detail::derivatives_of(*selected.method);

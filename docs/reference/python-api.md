@@ -410,7 +410,7 @@ parameters](../interfaces/fitting.md) shows how. It is experimental and may chan
 
 | Function | Returns |
 | --- | --- |
-| `make_parameter_template(molecules, method, *, atom_types, bond_types="plain", id="template")` | `ParameterSet` with an entry for every atom and bond type of the molecules, all values zero |
+| `make_parameter_template(molecules, method, *, atom_types, bond_types="plain", coordination_bonds=False, id="template")` | `ParameterSet` with an entry for every atom and bond type of the molecules, all values zero; with `coordination_bonds`, also for every pair of atom types joined by a coordination bond |
 | `fit(evaluator, references, *, weights=None, start=None, free=None, bounds=None, profile="default", max_evaluations=None, observer=None)` | `FitResult` |
 
 `references` and `weights` hold one array per assignment or one array for all charges; a reference of

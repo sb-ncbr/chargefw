@@ -10,7 +10,7 @@ import chargefw.io
 import jsonschema
 import numpy as np
 import pytest
-from chargefw.parameterization import Evaluator, make_parameter_template
+from chargefw.parameterization import Evaluator, fit, make_parameter_template
 
 CIF_FIXTURES = Path(__file__).parents[1] / "fixtures" / "synthetic" / "cif"
 SCHEMAS = Path(__file__).parents[2] / "schemas"
@@ -416,19 +416,55 @@ def test_methods_without_coordination_bonds_reject_sets_with_entries(tmp_path: P
     assert "coordination" in issues[0].message
 
 
-def test_fitting_refuses_coordination_bonds(tmp_path: Path) -> None:
+def test_templates_have_coordination_entries_only_when_asked() -> None:
     molecule = hydrated_zinc(as_bonds=False)
+    plain = make_parameter_template(molecule, "sqeqp", atom_types="plain")
+    assert [key.classifier for key in plain.bond_keys] == ["plain"]
 
-    coordinated = parameter_set(
-        tmp_path / "c.json", "sqeqp", [bond("H", "O", 1.0), bond("O", "Zn", 0.5, "coordination")]
+    opted_in = make_parameter_template(
+        molecule, "sqeqp", atom_types="bonded", bond_types="bo", coordination_bonds=True
     )
-    plan = chargefw.assess(
-        molecule, method="sqeqp", parameter_set=coordinated, execution="full"
-    ).default_plan
-    assert plan is not None
+    coordination = [key for key in opted_in.bond_keys if key.classifier == "coordination"]
+    # The atom types come from the bonds alone: the zinc has none.
+    assert [
+        (key.type, [(atom.element, atom.type) for atom in key.atoms]) for key in coordination
+    ] == [("*", [("O", "HH"), ("Zn", "")])]
+
     with pytest.raises(ValueError, match="coordination"):
-        Evaluator(plan)
+        make_parameter_template(molecule, "eem", atom_types="plain", coordination_bonds=True)
     with pytest.raises(ValueError, match="coordination"):
         make_parameter_template(
             molecule, "sqeqp", atom_types="plain", bond_types=cast(Any, "coordination")
         )
+
+
+def test_a_fit_recovers_the_kappa_of_a_coordination_entry(tmp_path: Path) -> None:
+    # Zinc complexes with the oxygens at several distances, and charges calculated with a known
+    # kappa for the Zn-O coordination bonds.
+    molecules = chargefw.MoleculeCollection(
+        [hydrated_zinc(as_bonds=False, distance=distance) for distance in (1.9, 2.05, 2.3, 2.6)]
+    )
+    known = parameter_set(
+        tmp_path / "known.json",
+        "sqeqp",
+        [bond("H", "O", 1.0), bond("O", "Zn", 0.5, "coordination")],
+    )
+    plan = chargefw.assess(
+        molecules, method="sqeqp", parameter_set=known, execution="full"
+    ).default_plan
+    assert plan is not None
+    evaluator = Evaluator(plan)
+    (kappa,) = (
+        index
+        for index, slot in enumerate(evaluator.layout)
+        if isinstance(slot.key, chargefw.BondParameterKey) and slot.key.classifier == "coordination"
+    )
+    assert evaluator.matches[kappa] == 16
+    references = evaluator.charges(evaluator.values)
+
+    start = evaluator.values.copy()
+    start[kappa] = 2.0
+    assert not np.allclose(evaluator.charges(start), references, atol=1e-3)
+    result = fit(evaluator, references, start=start, free=[kappa], profile=None)
+    assert result.values[kappa] == pytest.approx(0.5, abs=1e-6)
+    assert result.rmsd < 1e-8

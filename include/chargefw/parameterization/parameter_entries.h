@@ -9,7 +9,8 @@
 namespace chargefw::parameterization {
 
 // How many calculated atoms each atom entry, and bonds each bond entry, of a plan's parameter set
-// matches, as classified during assessment. With fixed ions, their atoms are not counted.
+// matches, as classified during assessment. With fixed ions, their atoms are not counted. A bond
+// entry with the coordination classifier counts the coordination bonds it matches.
 struct EntryCounts {
     std::vector<std::size_t> atoms; // [atom entry]
     std::vector<std::size_t> bonds; // [bond entry]
@@ -24,7 +25,8 @@ struct EntryCounts {
 [[nodiscard]] auto atom_entries(const calculation::ExecutionPlan& plan)
     -> std::vector<std::vector<std::optional<std::size_t>>>;
 
-// What the molecules show about the atoms of one atom entry and their bonds.
+// What the molecules show about the atoms of one atom entry and their bonds. A bond here is any
+// link along which charge moves: a bond, or a coordination bond that the parameter set matched.
 struct SingleBondEntry {
     // The entry matches at least one atom, every atom it matches has exactly one bond, and none of
     // them is bonded to another atom with one bond (as in HCl). False when the entry matches an
@@ -33,8 +35,9 @@ struct SingleBondEntry {
     bool single_bonded = false;
     // The bond entries of the bonds at those atoms, ascending.
     std::vector<std::size_t> bond_entries;
-    // Every bond each of `bond_entries` matches, in molecules calculated without fixed ions, has
-    // exactly one atom with one bond, and that atom matches this entry.
+    // Every bond each of `bond_entries` matches has exactly one atom with one bond, and that atom
+    // matches this entry. False when one of them matches a bond of a molecule calculated with
+    // fixed ions.
     bool exclusive_bonds = false;
 };
 
