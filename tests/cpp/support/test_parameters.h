@@ -169,4 +169,30 @@ struct SqeHoValues {
                                      .parameters = {{.name = "kappa", .value = values.kappa}}}}}};
 }
 
+// make_sqe_ho_parameters() with a zinc atom entry and a Zn-O coordination bond entry.
+[[nodiscard]] inline auto make_sqe_coordination_parameters(const std::string_view method_id,
+                                                           const SqeHoValues& values = {})
+    -> parameters::ParameterSet {
+    const auto base = make_sqe_ho_parameters(method_id, values);
+    auto atoms = std::vector<parameters::AtomParameterEntry>{base.atom().entries().begin(),
+                                                             base.atom().entries().end()};
+    auto zinc = std::vector<parameters::NamedParameter>{{.name = "electronegativity", .value = 3.0},
+                                                        {.name = "hardness", .value = 6.0},
+                                                        {.name = "width", .value = 1.0}};
+    if (values.hydrogen_q0.has_value()) {
+        zinc.push_back({.name = "q0", .value = 0.0});
+    }
+    atoms.push_back({.key = plain_atom_key(30), .parameters = std::move(zinc)});
+    auto bonds = std::vector<parameters::BondParameterEntry>{base.bond().entries().begin(),
+                                                             base.bond().entries().end()};
+    auto coordination = plain_bond_key(8, 30);
+    coordination.bond.classification = parameters::BondParameterClassificationKind::coordination;
+    bonds.push_back(
+        {.key = std::move(coordination), .parameters = {{.name = "kappa", .value = 0.5}}});
+    return parameters::ParameterSet{base.metadata(),
+                                    {},
+                                    parameters::AtomParameters{std::move(atoms)},
+                                    parameters::BondParameters{std::move(bonds)}};
+}
+
 } // namespace chargefw::test

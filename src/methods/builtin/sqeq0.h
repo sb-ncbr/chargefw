@@ -32,6 +32,7 @@ class SQEq0Method final : public Method {
         requirements.resources.reduced_charge_policy =
             ReducedChargePolicy::formal_charge_components;
         requirements.supports_fixed_point_sources = true;
+        requirements.supports_coordination_bonds = true;
         return requirements;
     }
 

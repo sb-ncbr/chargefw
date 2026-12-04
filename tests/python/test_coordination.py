@@ -2,9 +2,17 @@
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import chargefw
+import chargefw.io
+import numpy as np
+import pytest
+from chargefw.parameterization import Evaluator, make_parameter_template
+
+CIF_FIXTURES = Path(__file__).parents[1] / "fixtures" / "synthetic" / "cif"
+
+ATOM_VALUES = {"H": [2.0, 6.0, 0.6, 0.0], "O": [3.5, 5.0, 0.7, 0.0], "Zn": [1.0, 3.0, 0.9, 0.0]}
 
 
 def atom_key(element: str) -> dict[str, str]:
@@ -19,6 +27,215 @@ def bond(first: str, second: str, kappa: float, classifier: str = "plain") -> di
         },
         "values": [kappa],
     }
+
+
+def parameter_set(
+    path: Path,
+    method: str,
+    bonds: list[dict[str, Any]],
+    elements: tuple[str, ...] = ("H", "O", "Zn"),
+) -> chargefw.ParameterSet:
+    names = ["electronegativity", "hardness", "width"]
+    if method == "sqeqp":
+        names.append("q0")
+    if method == "eem":
+        names = ["A", "B"]
+    width = len(names)
+    document: dict[str, Any] = {
+        "metadata": {"id": f"coordination-{method}-{len(bonds)}", "method": method, "name": "Test"},
+        "atom": {
+            "names": names,
+            "data": [
+                {"key": atom_key(element), "values": ATOM_VALUES[element][:width]}
+                for element in elements
+            ],
+        },
+    }
+    if method == "eem":
+        document["common"] = {"names": ["kappa"], "values": [0.5]}
+    if bonds:
+        document["bond"] = {"names": ["kappa"], "data": bonds}
+    path.write_text(json.dumps(document))
+    return chargefw.read_parameter_set(path)
+
+
+def hydrated_zinc(
+    *, as_bonds: bool, waters: int = 4, zinc_charge: int = 2, hydroxides: int = 0
+) -> chargefw.Molecule:
+    """A zinc ion with water or hydroxide oxygens around it, the Zn-O links as either kind."""
+
+    directions = np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]], float) / np.sqrt(3)
+    coordinates: list[Any] = [np.zeros(3)]
+    numbers, formal, bonds, oxygens = [30], [zinc_charge], [], []
+    for index, direction in enumerate(directions[:waters]):
+        oxygen = 2.05 * direction
+        side = np.cross(direction, [0, 0, 1] if abs(direction[2]) < 0.9 else [1, 0, 0])
+        side /= np.linalg.norm(side)
+        oxygens.append(len(numbers))
+        hydroxide = index < hydroxides
+        coordinates.append(oxygen)
+        numbers.append(8)
+        formal.append(-1 if hydroxide else 0)
+        for sign in (1,) if hydroxide else (1, -1):
+            angle = np.radians(52)
+            coordinates.append(
+                oxygen + 0.96 * (np.cos(angle) * direction + sign * np.sin(angle) * side)
+            )
+            bonds.append([oxygens[-1], len(numbers), 1])
+            numbers.append(1)
+            formal.append(0)
+    links = [[0, oxygen] for oxygen in oxygens]
+    return chargefw.Molecule(
+        numbers,
+        formal_charges=formal,
+        bonds=bonds + [[*link, 1] for link in links] if as_bonds else bonds,
+        coordination_bonds=None if as_bonds else links,
+        coordinates=np.array(coordinates),
+    )
+
+
+def values(result: chargefw.CalculationResult) -> Any:
+    return np.asarray(result.assignments[0].values, dtype=np.float64)
+
+
+@pytest.mark.parametrize("method", ["sqeqp", "sqeq0"])
+def test_coordination_bonds_move_charge_as_bonds_do(tmp_path: Path, method: str) -> None:
+    ordinary = parameter_set(
+        tmp_path / "o.json", method, [bond("H", "O", 1.0), bond("O", "Zn", 0.5)]
+    )
+    coordinated = parameter_set(
+        tmp_path / "c.json",
+        method,
+        [bond("H", "O", 1.0), bond("O", "Zn", 0.5, "coordination")],
+    )
+    as_bonds = chargefw.calculate(
+        hydrated_zinc(as_bonds=True), method=method, parameter_set=ordinary, execution="full"
+    )
+    as_links = chargefw.calculate(
+        hydrated_zinc(as_bonds=False), method=method, parameter_set=coordinated, execution="full"
+    )
+    assert values(as_links).tobytes() == values(as_bonds).tobytes()
+    assert values(as_links)[0] != 2.0
+    assert values(as_links).sum() == pytest.approx(2.0)
+
+
+def test_sets_without_a_matching_entry_leave_the_ion_alone(tmp_path: Path) -> None:
+    molecule = hydrated_zinc(as_bonds=False)
+    plain = parameter_set(tmp_path / "plain.json", "sqeqp", [bond("H", "O", 1.0)])
+    result = chargefw.calculate(molecule, method="sqeqp", parameter_set=plain, execution="full")
+    assert values(result)[0] == 2.0
+
+    # The coordination bonds change no charge at all: the same atoms, bonds, and coordinates without
+    # them give the same bits, for each split-charge method.
+    for method in ("sqeqp", "sqeq0"):
+        ordinary = parameter_set(tmp_path / f"{method}.json", method, [bond("H", "O", 1.0)])
+        with_links, without_links = (
+            chargefw.calculate(
+                chargefw.Molecule(
+                    molecule.atomic_numbers,
+                    formal_charges=molecule.formal_charges,
+                    bonds=molecule.bonds,
+                    coordination_bonds=links,
+                    coordinates=molecule.coordinates[0],
+                ),
+                method=method,
+                parameter_set=ordinary,
+                execution="full",
+            )
+            for links in (molecule.coordination_bonds, None)
+        )
+        assert values(with_links).tobytes() == values(without_links).tobytes()
+
+    # A set with coordination entries for other pairs leaves the links out too.
+    other = parameter_set(
+        tmp_path / "other.json",
+        "sqeqp",
+        [bond("H", "O", 1.0), bond("H", "Zn", 1.0, "coordination")],
+    )
+    result = chargefw.calculate(molecule, method="sqeqp", parameter_set=other, execution="full")
+    assert values(result)[0] == 2.0
+
+
+def test_sqe_neutrality_follows_the_matched_coordination_bonds(tmp_path: Path) -> None:
+    # Zn2+ with two hydroxides is neutral only as one part.
+    molecule = hydrated_zinc(as_bonds=False, waters=2, hydroxides=2)
+    linked = parameter_set(
+        tmp_path / "linked.json", "sqe", [bond("H", "O", 1.0), bond("O", "Zn", 0.5, "coordination")]
+    )
+    result = chargefw.calculate(molecule, method="sqe", parameter_set=linked, execution="full")
+    assert values(result).sum() == pytest.approx(0.0)
+    assert values(result)[0] < 2.0
+
+    unlinked = parameter_set(tmp_path / "unlinked.json", "sqe", [bond("H", "O", 1.0)])
+    assessment = chargefw.assess(molecule, method="sqe", parameter_set=unlinked, execution="full")
+    assert assessment.default_plan is None
+    unlinked_other = parameter_set(
+        tmp_path / "other.json", "sqe", [bond("H", "O", 1.0), bond("H", "Zn", 1.0, "coordination")]
+    )
+    assessment = chargefw.assess(
+        molecule, method="sqe", parameter_set=unlinked_other, execution="full"
+    )
+    assert assessment.default_plan is None
+
+
+def test_a_molecule_joined_only_by_coordination_bonds(tmp_path: Path) -> None:
+    # Zinc with two bare oxygens: no ordinary bond at all.
+    molecule = chargefw.Molecule(
+        [30, 8, 8],
+        formal_charges=[2, -1, -1],
+        coordination_bonds=[[0, 1], [0, 2]],
+        coordinates=[[0, 0, 0], [2.0, 0, 0], [-2.0, 0, 0]],
+    )
+    elements = ("O", "Zn")
+    linked = parameter_set(
+        tmp_path / "linked.json", "sqeqp", [bond("O", "Zn", 0.5, "coordination")], elements
+    )
+    result = chargefw.calculate(molecule, method="sqeqp", parameter_set=linked, execution="full")
+    assert values(result)[0] < 2.0
+    assert values(result).sum() == pytest.approx(0.0)
+
+    unmatched = parameter_set(
+        tmp_path / "unmatched.json", "sqeqp", [bond("O", "O", 0.5, "coordination")], elements
+    )
+    assessment = chargefw.assess(
+        molecule, method="sqeqp", parameter_set=unmatched, execution="full"
+    )
+    assert assessment.default_plan is None
+
+
+def test_fixed_ions_keep_their_coordination_bonds_out(tmp_path: Path) -> None:
+    # A water between a magnesium and a calcium ion, with a metalc row for each.
+    molecules = chargefw.io.read(CIF_FIXTURES / "coordination.cif", format="mmcif")
+    document: dict[str, Any] = {
+        "metadata": {"id": "coordination-ions", "method": "sqeqp", "name": "Test"},
+        "atom": {
+            "names": ["electronegativity", "hardness", "width", "q0"],
+            "data": [
+                {"key": atom_key("H"), "values": [2.0, 6.0, 0.6, 0.0]},
+                {"key": atom_key("O"), "values": [3.5, 5.0, 0.7, 0.0]},
+                {"key": atom_key("Ca"), "values": [1.0, 3.0, 0.9, 0.0]},
+            ],
+        },
+        "bond": {
+            "names": ["kappa"],
+            "data": [
+                bond("H", "O", 1.0),
+                bond("Mg", "O", 0.5, "coordination"),
+                bond("Ca", "O", 0.5, "coordination"),
+            ],
+        },
+    }
+    path = tmp_path / "ions.json"
+    path.write_text(json.dumps(document))
+    result = chargefw.calculate(
+        molecules,
+        method="sqeqp",
+        parameter_set=chargefw.read_parameter_set(path),
+        execution="full",
+        fixed_ions=["MG"],
+    )
+    assert values(result)[3] == 2.0
+    assert values(result)[4] != 0.0
 
 
 def delre_set(path: Path, bonds: list[dict[str, Any]]) -> chargefw.ParameterSet:
@@ -52,3 +269,29 @@ def test_methods_without_coordination_bonds_reject_sets_with_entries(tmp_path: P
     issues = [issue for rejection in assessment.rejections for issue in rejection.issues]
     assert [str(issue.kind) for issue in issues] == ["unknown_parameters"]
     assert "coordination" in issues[0].message
+
+
+def test_what_does_not_handle_coordination_bonds_refuses(tmp_path: Path) -> None:
+    molecule = hydrated_zinc(as_bonds=False)
+
+    coordinated = parameter_set(
+        tmp_path / "c.json", "sqeqp", [bond("H", "O", 1.0), bond("O", "Zn", 0.5, "coordination")]
+    )
+    cutoff = chargefw.assess(
+        molecule, method="sqeqp", parameter_set=coordinated, execution="cutoff", radius=12.0
+    )
+    assert cutoff.default_plan is None
+    assert "unsupported_execution_mode" in [
+        str(issue.kind) for rejection in cutoff.rejections for issue in rejection.issues
+    ]
+
+    plan = chargefw.assess(
+        molecule, method="sqeqp", parameter_set=coordinated, execution="full"
+    ).default_plan
+    assert plan is not None
+    with pytest.raises(ValueError, match="coordination"):
+        Evaluator(plan)
+    with pytest.raises(ValueError, match="coordination"):
+        make_parameter_template(
+            molecule, "sqeqp", atom_types="plain", bond_types=cast(Any, "coordination")
+        )

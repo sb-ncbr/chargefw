@@ -287,6 +287,14 @@ auto normal_equations(const calculation::ExecutionPlan& plan,
         throw std::invalid_argument{"normal equations need full execution, but the plan uses " +
                                     std::string{to_string(plan.policy().mode())}};
     }
+    for (const auto& classification : selected.classifications) {
+        if (std::ranges::any_of(classification.coordination().parameter_entry_indices(),
+                                [](const auto& entry) { return entry.has_value(); })) {
+            throw std::invalid_argument{
+                "normal equations do not handle coordination bonds yet, but "
+                "the plan's parameter set matches some"};
+        }
+    }
     const auto requirements = selected.method->requirements();
     const auto* derivatives = detail::derivatives_of(*selected.method);
     if (derivatives == nullptr) {

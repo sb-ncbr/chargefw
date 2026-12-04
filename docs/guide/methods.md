@@ -68,8 +68,10 @@ method and the parameter set whenever results must stay the same between release
 The table lists the methods in the order automatic selection tries them. **Coordinates** shows whether
 the method needs 3D coordinates; methods that do produce one set of charges per conformer. **Bonds**
 marks methods that use the bonds of the molecule; ChargeFW refuses them for a molecule of several
-atoms without bonds. The other methods use only atoms and coordinates, so bonds matter for them only
-through parameter sets whose atom types depend on bonds.
+atoms without bonds. For SQE, SQE+q0, and SQE+qp, [coordination bonds](#coordination-bonds) that the
+parameter set has entries for count as bonds. The methods with a blank **Bonds** column use only
+atoms and coordinates, so bonds matter for them only through parameter sets whose atom types depend
+on bonds.
 **Parameter sets** gives the number of bundled sets; methods marked "built-in" use element properties
 included in ChargeFW instead. **Cutoff/cover** marks methods that can run the approximations for
 [large structures](large-structures.md), and **Fixed ions** those that accept
@@ -118,6 +120,19 @@ the molecule, $N$ is the number of atoms, and $R_{i,j}$ is the distance between 
 A bonded part is a group of atoms joined by bonds that has no bond to the rest of the input, such as
 each ion of a salt, or a protein chain, a ligand, or a water molecule in a structure. Several
 methods move charge only along bonds, so each bonded part keeps its total charge.
+
+### Coordination bonds
+
+SQE, SQE+q0, and SQE+qp also move charge along the [coordination bonds](../reference/formats.md#metal-coordination)
+that the input records, when the parameter set has
+[entries for them](../reference/parameter-format.md#coordination-bonds). A metal ion and its ligands
+are then one bonded part, and charge moves between them. Coordination bonds without an entry are left
+out, as with the bundled sets, which have no such entries: the ion is then a bonded part of its own,
+which keeps its formal charge in SQE+q0 and SQE+qp and which SQE rejects when that charge is not
+zero. The other
+methods do not use coordination bonds and reject a parameter set with entries for them. In this
+version, coordination bonds are used only in full execution: a plan that would use them is rejected
+for cutoff and cover, and fitting does not handle them.
 
 Each description explains the method as published. **When to use** follows for methods whose charges
 are not recommended for general use, and **In ChargeFW** gives the options, what the molecule must

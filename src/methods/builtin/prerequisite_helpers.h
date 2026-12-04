@@ -4,6 +4,7 @@
 
 #include "features/topology_helpers.h"
 
+#include <chargefw/core/bond.h>
 #include <chargefw/core/molecule.h>
 #include <chargefw/core/periodic_table.h>
 #include <chargefw/methods/method_prerequisites.h>
@@ -11,6 +12,7 @@
 #include <concepts>
 #include <cstddef>
 #include <numeric>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -18,14 +20,15 @@
 
 namespace chargefw::methods::builtin::detail {
 
-// Rejects molecules with a formally charged connected component. A non-empty reason is appended
-// to the message as an explanation.
-inline auto add_component_neutrality_prerequisite_issue(const MethodPrerequisiteInput& input,
-                                                        PrerequisiteResult& result,
-                                                        const std::string_view reason = {})
+// Rejects molecules with a formally charged connected component, where `extra_links` join atoms as
+// the bonds do. A non-empty reason is appended to the message as an explanation.
+inline auto add_component_neutrality_prerequisite_issue(
+    const features::PreparedMolecule& prepared_molecule, PrerequisiteResult& result,
+    const std::string_view reason, const std::span<const core::CoordinationBond> extra_links)
     -> void {
-    const auto& molecule = input.prepared_molecule.molecule();
-    const auto components = features::connected_components(input.prepared_molecule.topology());
+    const auto& molecule = prepared_molecule.molecule();
+    const auto components =
+        features::connected_components(prepared_molecule.topology(), extra_links);
 
     for (const auto& component : components) {
         const auto formal_charge =
@@ -43,6 +46,14 @@ inline auto add_component_neutrality_prerequisite_issue(const MethodPrerequisite
             return;
         }
     }
+}
+
+// The same over the bonds alone.
+inline auto add_component_neutrality_prerequisite_issue(const MethodPrerequisiteInput& input,
+                                                        PrerequisiteResult& result,
+                                                        const std::string_view reason = {})
+    -> void {
+    add_component_neutrality_prerequisite_issue(input.prepared_molecule, result, reason, {});
 }
 
 template <typename ElementSupported>

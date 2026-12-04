@@ -68,7 +68,11 @@ A fixed ion is a point charge that does not change. Its electric field can move 
 other atoms, as far as the method allows: in EEM anywhere in the structure, in the SQE methods only
 within each [bonded part](methods.md#method-descriptions). The ion itself is not polarized, and no
 charge moves to or from it. This approximation has not been validated for quantitative predictions
-of metal coordination.
+of metal coordination. With a parameter set that has
+[coordination entries](../reference/parameter-format.md#coordination-bonds), an ion left out of
+`fixed_ions` can instead exchange charge with its ligands along the coordination bonds that the file
+records. The ion's charge then comes from its formal charge in the input, not from the catalog, so a
+file that gives it formal charge 0 must be corrected first.
 
 In EEM, the potential of the fixed ions enters the electronegativity of every calculated atom $i$:
 

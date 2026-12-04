@@ -45,14 +45,9 @@ procedures are in [DEVELOPMENT.md](DEVELOPMENT.md) and [RELEASING.md](RELEASING.
   orders and formal charges or the second shell, as a new classifier value. Hydroxyl oxygens of
   carboxylic acids and of alcohols share every first-neighbor type. Whether it is worth adding depends
   on the accuracy finer types can give, which is still to be measured.
-- [ ] Let SQE, SQE+q0, and SQE+qp move charge along the coordination bonds that molecules now carry
-  (read from mmCIF `metalc` and PDB `LINK` to a metal, never inferred), so that a bound metal can
-  exchange charge with its ligands instead of being held as a fixed ion. Other methods keep ignoring
-  them. Planned: a coordination bond entry keyed by metal and donor element that only coordination
-  bonds match and that gives kappa; a coordination bond without such an entry, or touching a selected
-  fixed ion, is dropped, and the result records each one as used or dropped with the reason; atom
-  types keep ignoring coordination bonds; a metal with kept coordination bonds needs atom
-  parameters and an input formal charge. Two places that rebuild molecules drop the coordination
-  bonds today and must remap them: the fixed-ion partition when ions are selected
-  (`src/calculation/fixed_charge_partition.cpp`) and the cutoff and cover fragments
-  (`src/features/spatial_fragment.cpp`). Writing `metalc` rows to generated mmCIF is not done.
+- [ ] Use coordination bonds in cutoff and cover execution: the fragments
+  (`src/features/spatial_fragment.cpp`) must carry the coordination bonds whose atoms they keep, and
+  the plan must stop rejecting these modes when a coordination entry matches.
+- [ ] Fit coordination bond entries: parameter templates, the Evaluator, and the exact derivatives
+  must include the matched coordination bonds; they refuse a plan that matches any today.
+- [ ] Write `metalc` rows to generated mmCIF.

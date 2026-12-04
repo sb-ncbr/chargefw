@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -206,6 +207,14 @@ auto check_molecule_parameters(const Method& method,
         if (!classification) {
             add_classification_issues(result, classification.issues(),
                                       prepared_molecule.molecule());
+            return result;
+        }
+
+        // Which coordination bonds the set matched can change the method's bonded parts.
+        auto classified = method.check_classified_prerequisites(prepared_molecule,
+                                                                classification.classification());
+        if (!classified) {
+            std::ranges::move(classified.issues, std::back_inserter(result.issues));
             return result;
         }
 

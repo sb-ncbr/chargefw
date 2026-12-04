@@ -365,8 +365,10 @@ give every bond.
 With `explicit` and `hybrid`, ChargeFW also reads the metal coordination that the file records: mmCIF
 `_struct_conn` connections of type `metalc`, and PDB `LINK` records in which one partner is a metal
 atom. It keeps them apart from the bonds, as the molecule's coordination bonds, each pair once. They do
-not change the bonds, the atom types, or any calculation result: no method uses them in this version.
-In Python, `molecule.coordination_bonds` lists them.
+not change the bonds or the atom types. SQE, SQE+q0, and SQE+qp move charge along a coordination bond
+when the parameter set has an entry for it (see [Coordination bonds](parameter-format.md#coordination-bonds));
+otherwise, and in every other method, it changes no result. In Python, `molecule.coordination_bonds`
+lists them.
 
 ChargeFW does not infer coordination from distances. A coordination record is left out, without a
 warning, when a partner atom is missing or not selected, when it names an alternate location that was

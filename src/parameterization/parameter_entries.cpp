@@ -29,6 +29,15 @@ using calculation::detail::AssessmentAccess;
         throw std::invalid_argument{"method '" + std::string{plan.method().id()} +
                                     "' has no parameters"};
     }
+    // The counts and derivatives fitting uses cover the bonds only.
+    for (const auto& classification : AssessmentAccess::classifications(plan)) {
+        if (std::ranges::any_of(classification.coordination().parameter_entry_indices(),
+                                [](const auto& entry) { return entry.has_value(); })) {
+            throw std::invalid_argument{
+                "fitting does not handle coordination bonds yet, but the plan's parameter set "
+                "matches some"};
+        }
+    }
     return *set;
 }
 

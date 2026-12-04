@@ -10,14 +10,15 @@
 
 namespace chargefw::methods::builtin::sqe_core {
 
-// The SQE equations of one input with at least one bond. Shared by calculate() and by the exact
+// The SQE equations of one input with at least one link. Shared by calculate() and by the exact
 // derivatives (src/parameterization), so that both solve the same system.
 struct System {
     // J: hardness on the diagonal, the atom-atom interactions off it.
     Eigen::MatrixXd charge_matrix;
     // Empty without initial charges.
     Eigen::VectorXd initial_charges;
-    // The atoms (i, j) of each bond.
+    // The atoms (i, j) of each link: the bonds, then the coordination bonds the parameter set has
+    // entries for (methods/coordination_links.h).
     std::vector<std::pair<Eigen::Index, Eigen::Index>> bonds;
     // S = T J T^T + diag(kappa); after solve(), its lower triangle holds the Cholesky factor.
     Eigen::MatrixXd split_matrix;

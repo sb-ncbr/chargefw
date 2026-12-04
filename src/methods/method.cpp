@@ -1,5 +1,6 @@
 #include <chargefw/methods/method.h>
 
+#include "methods/coordination_links.h"
 #include "methods/geometry_issue_messages.h"
 
 #include <chargefw/features/prepared_molecule.h>
@@ -107,7 +108,13 @@ auto Method::check_method_prerequisites(const MethodPrerequisiteInput& input) co
     if (method_requirements.coordinates && molecule.has_coordinates()) {
         add_coordinate_prerequisite_issues(input.prepared_molecule, result);
     }
-    if (method_requirements.bonds && molecule.atom_count() > 1 && molecule.bond_count() == 0) {
+    // A method that moves charge along coordination bonds can use them in place of bonds, if a
+    // parameter set has entries for them; check_classified_prerequisites() checks that.
+    const auto coordination_bonds = method_requirements.supports_coordination_bonds
+                                        ? molecule.coordination_bond_count()
+                                        : std::size_t{0};
+    if (method_requirements.bonds && molecule.atom_count() > 1 && molecule.bond_count() == 0 &&
+        coordination_bonds == 0) {
         result.issues.push_back(
             PrerequisiteIssue{.kind = PrerequisiteIssueKind::missing_feature,
                               .message = "the method requires bonds, but the molecule has none"});
@@ -118,8 +125,38 @@ auto Method::check_method_prerequisites(const MethodPrerequisiteInput& input) co
     return result;
 }
 
+auto Method::check_classified_prerequisites(
+    const features::PreparedMolecule& prepared_molecule,
+    const parameters::ParameterClassification& classification) const -> PrerequisiteResult {
+    PrerequisiteResult result;
+    const auto method_requirements = requirements();
+    const auto& molecule = prepared_molecule.molecule();
+    if (!method_requirements.supports_coordination_bonds ||
+        molecule.coordination_bond_count() == 0) {
+        return result;
+    }
+
+    const auto matched = detail::matched_coordination_bonds(molecule, classification);
+    if (method_requirements.bonds && molecule.atom_count() > 1 && molecule.bond_count() == 0 &&
+        matched.empty()) {
+        result.issues.push_back(PrerequisiteIssue{
+            .kind = PrerequisiteIssueKind::missing_feature,
+            .message = "the method requires bonds, but the molecule has only coordination bonds, "
+                       "and the parameter set has no entries for them"});
+        return result;
+    }
+
+    add_classified_prerequisite_issues(prepared_molecule, matched, result);
+    return result;
+}
+
 auto Method::add_method_specific_prerequisite_issues(const MethodPrerequisiteInput& /* unused */,
                                                      PrerequisiteResult& /* unused */) const
     -> void {}
+
+auto Method::add_classified_prerequisite_issues(
+    const features::PreparedMolecule& /* unused */,
+    const std::span<const core::CoordinationBond> /* unused */,
+    PrerequisiteResult& /* unused */) const -> void {}
 
 } // namespace chargefw::methods

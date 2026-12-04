@@ -129,9 +129,25 @@ Bond keys support these classifiers:
 | --- | --- | --- |
 | `plain` | Always `"*"` | `{"classifier": "plain", "type": "*"}` |
 | `bo` | Bond order as `"1"`, `"2"`, or `"3"` | A double bond has type `"2"` |
+| `coordination` | Always `"*"`; matches only [coordination bonds](#coordination-bonds) | `{"classifier": "coordination", "type": "*"}` |
 
-A `plain` key must have the type `"*"`; any other type is an error when the file is loaded. `bonded`
+A `plain` or `coordination` key must have the type `"*"`; any other type is an error when the file is
+loaded. `bonded`
 uses only the elements of the bonded atoms, not bond orders or formal charges.
+
+### Coordination bonds
+
+Bond entries with the `coordination` classifier are for the
+[coordination bonds](formats.md#metal-coordination) that a structure file records, such as a zinc
+bound to a cysteine sulfur. Only these entries match coordination bonds, and they never match an
+ordinary bond. Their atom keys work as for any bond entry and use the atom's ordinary bonds only: a
+metal without ordinary bonds has `hbo` type `"0"` and `bonded` type `""`. Only SQE, SQE+q0, and
+SQE+qp accept a set with such entries; the [other methods](../guide/methods.md#coordination-bonds)
+reject it.
+
+A coordination bond that no entry matches is left out of the calculation, as in a set without such
+entries; it is not an error and is not missing. So is one with an atom that is a selected
+[fixed ion](../guide/fixed-ions.md): the ion stays fixed.
 
 ## Entry selection
 

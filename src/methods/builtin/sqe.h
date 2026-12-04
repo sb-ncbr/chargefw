@@ -45,6 +45,7 @@ class SQEMethod final : public Method {
         requirements.resources.supports_cover = true;
         requirements.resources.reduced_charge_policy = ReducedChargePolicy::zero_components;
         requirements.supports_fixed_point_sources = true;
+        requirements.supports_coordination_bonds = true;
         return requirements;
     }
 
@@ -62,6 +63,10 @@ class SQEMethod final : public Method {
   protected:
     auto add_method_specific_prerequisite_issues(const MethodPrerequisiteInput& input,
                                                  PrerequisiteResult& result) const -> void override;
+
+    auto add_classified_prerequisite_issues(const features::PreparedMolecule& prepared_molecule,
+                                            std::span<const core::CoordinationBond> matched,
+                                            PrerequisiteResult& result) const -> void override;
 };
 
 } // namespace chargefw::methods::builtin

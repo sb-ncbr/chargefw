@@ -15,6 +15,9 @@ struct FixedChargePartitionTarget {
     // Active indices map to atoms/bonds in the original molecule at this target index.
     std::vector<std::size_t> active_atom_indices;
     std::vector<std::size_t> active_bond_indices;
+    // The source index of each coordination bond of the active molecule. A coordination bond to a
+    // fixed source is not carried over: the source keeps its fixed charge.
+    std::vector<std::size_t> active_coordination_indices;
     std::vector<FixedAtomCharge> sources;
     // Affected targets use original conformer order and sorted source atom order.
     std::vector<std::vector<core::Position>> source_positions;

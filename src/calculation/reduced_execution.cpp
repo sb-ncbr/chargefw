@@ -85,6 +85,16 @@ auto validate_reduced_request(const methods::ApplicableMethod& selected,
         throw std::invalid_argument{"method '" + std::string{selected.method->id()} +
                                     "' has no fragment target-charge policy"};
     }
+    // Fragments are built from the bonds alone and would leave out the matched coordination bonds;
+    // assessment rejects such plans, so only a direct caller gets here.
+    for (const auto& classification : selected.classifications) {
+        if (std::ranges::any_of(classification.coordination().parameter_entry_indices(),
+                                [](const auto& entry) { return entry.has_value(); })) {
+            throw std::invalid_argument{"coordination bonds are calculated only in full execution, "
+                                        "not in " +
+                                        std::string{to_string(mode)} + " execution"};
+        }
+    }
 }
 
 auto prepare_reduced_charge_context(

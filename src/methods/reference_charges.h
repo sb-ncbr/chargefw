@@ -6,6 +6,7 @@
 #include <chargefw/features/topology_features.h>
 
 #include <cstddef>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -16,11 +17,11 @@ namespace chargefw::methods::detail {
 // methods that transfer it only along bonds, so each component keeps this sum. A target charge that
 // differs from the total formal charge is then spread over all atoms; for a single component this
 // is the uniform shift to the target charge.
-[[nodiscard]] inline auto component_normalized_charges(const core::Molecule& molecule,
-                                                       const features::TopologyFeatures& topology,
-                                                       std::vector<double> charges,
-                                                       const double target_charge)
-    -> std::vector<double> {
+// `extra_links` join components as the bonds do (coordination bonds the method moves charge along).
+[[nodiscard]] inline auto component_normalized_charges(
+    const core::Molecule& molecule, const features::TopologyFeatures& topology,
+    std::vector<double> charges, const double target_charge,
+    const std::span<const core::CoordinationBond> extra_links = {}) -> std::vector<double> {
     if (charges.size() != molecule.atom_count()) {
         throw std::logic_error{"reference charge count must match atom count"};
     }
@@ -28,7 +29,7 @@ namespace chargefw::methods::detail {
         return charges;
     }
     auto formal_total = 0.0;
-    for (const auto& component : features::connected_components(topology)) {
+    for (const auto& component : features::connected_components(topology, extra_links)) {
         auto reference = 0.0;
         auto formal = 0.0;
         for (const auto atom_index : component) {

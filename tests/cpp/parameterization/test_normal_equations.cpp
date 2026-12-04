@@ -361,3 +361,30 @@ TEST_CASE("Normal equations reject what they cannot calculate", "[calculation][d
                         std::vector<double>(6, 0.0), std::vector<double>(6, 1.0)),
                     calculation::CalculationFailed);
 }
+
+TEST_CASE("Normal equations refuse a plan that matched coordination bonds",
+          "[calculation][derivatives]") {
+    const auto molecule = core::Molecule{{core::Atom{8, 0, "O"}, core::Atom{1, 0, "H1"},
+                                          core::Atom{1, 0, "H2"}, core::Atom{30, 2, "ZN"}},
+                                         {core::Bond{0, 1}, core::Bond{0, 2}},
+                                         {core::Conformer{{{.x = 0.0, .y = 0.0, .z = 0.0},
+                                                           {.x = 0.96, .y = 0.0, .z = 0.0},
+                                                           {.x = -0.24, .y = 0.93, .z = 0.0},
+                                                           {.x = -1.2, .y = -1.6, .z = 0.0}},
+                                                          "m"}},
+                                         "hydrated zinc",
+                                         {core::CoordinationBond{3, 0}}};
+    const auto parameter_set = chargefw::test::make_sqe_coordination_parameters(
+        "sqeqp", {.hydrogen_q0 = 0.0, .oxygen_q0 = 0.0});
+    const auto assessment = assess(core::MoleculeCollection{std::vector{molecule}}, parameter_set);
+    REQUIRE(assessment.default_plan() != nullptr);
+    const auto& plan = *assessment.default_plan();
+    const auto references = std::vector<double>(4, 0.0);
+    const auto weights = std::vector<double>(4, 1.0);
+    const auto candidate = parameterization::with_parameter_values(
+        *plan.parameter_set(), parameterization::parameter_values(*plan.parameter_set()),
+        {.id = "candidate"});
+    CHECK_THROWS_MATCHES(parameterization::normal_equations(plan, candidate, references, weights),
+                         std::invalid_argument,
+                         snitch::matchers::with_what_contains{"coordination bonds"});
+}
