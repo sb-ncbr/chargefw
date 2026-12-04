@@ -19,6 +19,14 @@ auto atom_classification_kind_from_string(const std::string_view value)
         return AtomParameterClassificationKind::bonded_elements;
     }
 
+    if (value == "degree") {
+        return AtomParameterClassificationKind::bonded_count;
+    }
+
+    if (value == "group") {
+        return AtomParameterClassificationKind::ionizable_group;
+    }
+
     throw std::invalid_argument{"unknown atom parameter classification '" + std::string{value} +
                                 "'"};
 }
@@ -47,6 +55,12 @@ auto to_string(const AtomParameterClassificationKind kind) noexcept -> std::stri
 
     case AtomParameterClassificationKind::bonded_elements:
         return "bonded";
+
+    case AtomParameterClassificationKind::bonded_count:
+        return "degree";
+
+    case AtomParameterClassificationKind::ionizable_group:
+        return "group";
     }
 
     return "unknown";

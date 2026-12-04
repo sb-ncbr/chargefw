@@ -10,6 +10,8 @@ enum class AtomParameterClassificationKind : std::uint8_t {
     plain,
     highest_bond_order,
     bonded_elements,
+    bonded_count,
+    ionizable_group,
 };
 
 enum class BondParameterClassificationKind : std::uint8_t {

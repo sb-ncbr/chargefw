@@ -128,6 +128,170 @@ TEST_CASE("parameter classifier maps mixed element fragment atoms", "[parameters
     CHECK(mixed_classification.atom()[3] == 3);
 }
 
+TEST_CASE("parameter classifier types atoms by their number of bonded atoms",
+          "[parameters][classifier]") {
+    const auto mixed = make_c_cl_f_h_fragment();
+    const auto degree = parameters::AtomParameterClassificationKind::bonded_count;
+    const auto plain = parameters::BondParameterClassificationKind::plain;
+
+    // A detailed entry that matches nothing, then neighbour counts, then a wildcard element: the
+    // first matching entry wins, so the order of the entries is the order of the fallbacks.
+    const parameters::ParameterSet parameter_set{
+        test_metadata(),
+        {},
+        parameters::AtomParameters{
+            {{.key = chargefw::test::atom_key(
+                  6, parameters::AtomParameterClassificationKind::bonded_elements, "CCH"),
+              .parameters = {{.name = "value", .value = 1.0}}},
+             {.key = chargefw::test::atom_key(6, degree, "3"),
+              .parameters = {{.name = "value", .value = 2.0}}},
+             {.key = chargefw::test::atom_key(0, degree, "1"),
+              .parameters = {{.name = "value", .value = 3.0}}}}},
+        parameters::BondParameters{
+            {{.key = {.first_atom = chargefw::test::atom_key(17, degree, "1"),
+                      .second_atom = chargefw::test::atom_key(6, degree, "3"),
+                      .bond = bond_type_key(plain, "*")},
+              .parameters = {{.name = "value", .value = 4.0}}},
+             {.key = {.first_atom = chargefw::test::plain_atom_key(0),
+                      .second_atom = chargefw::test::plain_atom_key(0),
+                      .bond = bond_type_key(plain, "*")},
+              .parameters = {{.name = "value", .value = 5.0}}}}}};
+
+    const auto classification = classify(mixed, parameter_set);
+
+    REQUIRE(classification.atom().size() == 4);
+    CHECK(classification.atom()[0] == 1);
+    CHECK(classification.atom()[1] == 2);
+    CHECK(classification.atom()[2] == 2);
+    CHECK(classification.atom()[3] == 2);
+
+    REQUIRE(classification.bond().size() == 3);
+    CHECK(classification.bond()[0] == 0);
+    CHECK(classification.bond()[1] == 1);
+    CHECK(classification.bond()[2] == 1);
+
+    const parameters::ParameterSet lone_parameters{
+        test_metadata(),
+        {},
+        parameters::AtomParameters{{{.key = chargefw::test::atom_key(8, degree, "0"),
+                                     .parameters = {{.name = "value", .value = 1.0}}}}}};
+    CHECK(classify(make_lone_oxygen(), lone_parameters).atom()[0] == 0);
+
+    // The count of bonded atoms, not the sum of bond orders: both atoms of a double bond have one.
+    const parameters::ParameterSet carbonyl_parameters{
+        test_metadata(),
+        {},
+        parameters::AtomParameters{{{.key = chargefw::test::atom_key(0, degree, "2"),
+                                     .parameters = {{.name = "value", .value = 1.0}}},
+                                    {.key = chargefw::test::atom_key(0, degree, "1"),
+                                     .parameters = {{.name = "value", .value = 2.0}}}}}};
+    const auto carbonyl = classify(make_carbonyl(), carbonyl_parameters);
+    CHECK(carbonyl.atom()[0] == 1);
+    CHECK(carbonyl.atom()[1] == 1);
+}
+
+TEST_CASE("parameter classifier types the atoms of ionized groups from connectivity",
+          "[parameters][classifier]") {
+    // Acetate drawn with the negative charge on either oxygen, or with neither a double bond nor a
+    // charge (the classifier reads neither); acetic acid with one C=O and the OH.
+    const auto acetate = [](const int first_charge, const int second_charge) {
+        return core::Molecule{
+            {core::Atom{6, 0, "C1"}, core::Atom{6, 0, "C2"}, core::Atom{8, first_charge, "O1"},
+             core::Atom{8, second_charge, "O2"}, core::Atom{1, 0, "H1"}, core::Atom{1, 0, "H2"},
+             core::Atom{1, 0, "H3"}},
+            {core::Bond{0, 1, core::BondOrder::SINGLE},
+             core::Bond{1, 2,
+                        first_charge == 0 ? core::BondOrder::DOUBLE : core::BondOrder::SINGLE},
+             core::Bond{1, 3,
+                        second_charge == 0 ? core::BondOrder::DOUBLE : core::BondOrder::SINGLE},
+             core::Bond{0, 4, core::BondOrder::SINGLE}, core::Bond{0, 5, core::BondOrder::SINGLE},
+             core::Bond{0, 6, core::BondOrder::SINGLE}},
+            {},
+            "acetate"};
+    };
+    const auto acetate_molecule = acetate(0, -1);
+    std::vector acid_atoms(acetate_molecule.atoms().begin(), acetate_molecule.atoms().end());
+    std::vector acid_bonds(acetate_molecule.bonds().begin(), acetate_molecule.bonds().end());
+    acid_atoms[3] = core::Atom{8, 0, "O2"};
+    acid_atoms.emplace_back(1, 0, "HO");
+    acid_bonds.emplace_back(3, 7, core::BondOrder::SINGLE);
+    const core::Molecule acetic_acid{
+        std::move(acid_atoms), std::move(acid_bonds), {}, "acetic-acid"};
+
+    // Guanidinium, C(NH2)3+; neutral guanidine, HN=C(NH2)2; and methanethiolate, CH3S-, which is
+    // not one of the groups.
+    const core::Molecule guanidinium{
+        {core::Atom{6, 0, "C"}, core::Atom{7, 1, "N1"}, core::Atom{7, 0, "N2"},
+         core::Atom{7, 0, "N3"}, core::Atom{1, 0, "H1"}, core::Atom{1, 0, "H2"},
+         core::Atom{1, 0, "H3"}, core::Atom{1, 0, "H4"}, core::Atom{1, 0, "H5"},
+         core::Atom{1, 0, "H6"}},
+        {core::Bond{0, 1, core::BondOrder::DOUBLE}, core::Bond{0, 2, core::BondOrder::SINGLE},
+         core::Bond{0, 3, core::BondOrder::SINGLE}, core::Bond{1, 4, core::BondOrder::SINGLE},
+         core::Bond{1, 5, core::BondOrder::SINGLE}, core::Bond{2, 6, core::BondOrder::SINGLE},
+         core::Bond{2, 7, core::BondOrder::SINGLE}, core::Bond{3, 8, core::BondOrder::SINGLE},
+         core::Bond{3, 9, core::BondOrder::SINGLE}},
+        {},
+        "guanidinium"};
+    const core::Molecule guanidine{
+        {core::Atom{6, 0, "C"}, core::Atom{7, 0, "N1"}, core::Atom{7, 0, "N2"},
+         core::Atom{7, 0, "N3"}, core::Atom{1, 0, "H1"}, core::Atom{1, 0, "H2"},
+         core::Atom{1, 0, "H3"}, core::Atom{1, 0, "H4"}, core::Atom{1, 0, "H5"}},
+        {core::Bond{0, 1, core::BondOrder::DOUBLE}, core::Bond{0, 2, core::BondOrder::SINGLE},
+         core::Bond{0, 3, core::BondOrder::SINGLE}, core::Bond{1, 4, core::BondOrder::SINGLE},
+         core::Bond{2, 5, core::BondOrder::SINGLE}, core::Bond{2, 6, core::BondOrder::SINGLE},
+         core::Bond{3, 7, core::BondOrder::SINGLE}, core::Bond{3, 8, core::BondOrder::SINGLE}},
+        {},
+        "guanidine"};
+    const core::Molecule thiolate{
+        {core::Atom{6, 0, "C"}, core::Atom{16, -1, "S"}, core::Atom{1, 0, "H1"},
+         core::Atom{1, 0, "H2"}, core::Atom{1, 0, "H3"}},
+        {core::Bond{0, 1, core::BondOrder::SINGLE}, core::Bond{0, 2, core::BondOrder::SINGLE},
+         core::Bond{0, 3, core::BondOrder::SINGLE}, core::Bond{0, 4, core::BondOrder::SINGLE}},
+        {},
+        "methanethiolate"};
+
+    const auto group = parameters::AtomParameterClassificationKind::ionizable_group;
+    const parameters::ParameterSet parameter_set{
+        test_metadata(),
+        {},
+        parameters::AtomParameters{{{.key = chargefw::test::atom_key(8, group, "carboxylate"),
+                                     .parameters = {{.name = "value", .value = 1.0}}},
+                                    {.key = chargefw::test::atom_key(7, group, "guanidinium"),
+                                     .parameters = {{.name = "value", .value = 2.0}}},
+                                    {.key = chargefw::test::atom_key(0, group, ""),
+                                     .parameters = {{.name = "value", .value = 3.0}}}}}};
+
+    std::vector undrawn_atoms(acetate_molecule.atoms().begin(), acetate_molecule.atoms().end());
+    undrawn_atoms[3] = core::Atom{8, 0, "O2"};
+    auto undrawn_bonds =
+        std::vector(acetate_molecule.bonds().begin(), acetate_molecule.bonds().end());
+    undrawn_bonds[1] = core::Bond{1, 2, core::BondOrder::SINGLE};
+    const core::Molecule undrawn{std::move(undrawn_atoms), std::move(undrawn_bonds), {}, "acetate"};
+
+    for (const auto& molecule : {acetate(-1, 0), acetate(0, -1), undrawn}) {
+        const auto classification = classify(molecule, parameter_set);
+        CHECK(classification.atom()[2] == 0);
+        CHECK(classification.atom()[3] == 0);
+        CHECK(classification.atom()[0] == 2);
+    }
+    const auto acid = classify(acetic_acid, parameter_set);
+    CHECK(acid.atom()[2] == 2);
+    CHECK(acid.atom()[3] == 2);
+
+    const auto cation = classify(guanidinium, parameter_set);
+    CHECK(cation.atom()[1] == 1);
+    CHECK(cation.atom()[2] == 1);
+    CHECK(cation.atom()[3] == 1);
+    CHECK(cation.atom()[0] == 2);
+
+    const auto neutral = classify(guanidine, parameter_set);
+    for (std::size_t index = 0; index < 4; ++index) {
+        CHECK(neutral.atom()[index] == 2);
+    }
+
+    CHECK(classify(thiolate, parameter_set).atom()[1] == 2);
+}
+
 TEST_CASE("parameter classifier uses permissive bond-order fallback only when requested",
           "[parameters][classifier]") {
     const auto carbonyl = make_carbonyl();

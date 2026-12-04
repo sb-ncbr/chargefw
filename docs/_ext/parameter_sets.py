@@ -9,6 +9,8 @@ ATOM_TYPES = {
     "plain": "element",
     "hbo": "element, highest bond order",
     "bonded": "element, bonded neighbors",
+    "degree": "element, number of bonded neighbors",
+    "group": "element, ionized group",
 }
 BOND_SYMBOLS = {"1": "–", "2": "=", "3": "≡"}
 METADATA = re.compile(r"MethodMetadata\s+metadata\{(.*?)\};", re.DOTALL)
@@ -34,7 +36,8 @@ def bond_column(document):
     if not bonds:
         return ""
     if any(atom["classifier"] != "plain" for entry in bonds for atom in entry["key"]["atoms"]):
-        return f"{len(bonds)} entries by atom types and bond order"
+        by_order = any(entry["key"]["bond"]["classifier"] != "plain" for entry in bonds)
+        return f"{len(bonds)} entries by atom types" + (" and bond order" if by_order else "")
     listed = []
     for entry in bonds:
         first, second = (atom["element"] for atom in entry["key"]["atoms"])

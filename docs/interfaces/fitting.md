@@ -52,6 +52,8 @@ format](../reference/parameter-format.md):
 | `"plain"` | the element | every molecule is one type |
 | `"hbo"` | the element and the highest order of its bonds | an alcohol (`O/1`) and a carbonyl (`O/2`) are two types |
 | `"bonded"` | the element and the elements of its bonded atoms | an alcohol (`O/CH`) and an ether (`O/CC`) are two types too |
+| `"degree"` | the element and the number of its bonded atoms | an alcohol and an ether are one type (`O/2`), a carbonyl another (`O/1`) |
+| `"group"` | the element and, for a carboxylate oxygen or a guanidinium nitrogen, the group | the two terminal oxygens of a CO₂⁻ group, as in a carboxylate, carbamate, or bicarbonate anion, are one type (`O/carboxylate`), all other oxygens another (`O/`), including the three of carbonate |
 
 `bond_types` is `"plain"` (one type for each pair of atom types) or `"bo"` (also split by bond order).
 
