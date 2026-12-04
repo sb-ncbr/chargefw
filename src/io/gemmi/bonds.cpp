@@ -272,7 +272,7 @@ using AtomPair = std::pair<std::size_t, std::size_t>;
         if (::gemmi::to_lower(row.str(1)) != "metalc") {
             continue;
         }
-        for (const auto offset : {2, 7}) {
+        for (const auto offset : {std::size_t{2}, std::size_t{7}}) {
             // As in gemmi: has() is whether the column is present, has2() also that the value is
             // not null (. or ?).
             const auto by_author = row.has(offset) && row.has(offset + 1);
@@ -280,8 +280,8 @@ using AtomPair = std::pair<std::size_t, std::size_t>;
                 row.has2(offset + 4)) {
                 continue;
             }
-            const auto chain = row.str(offset + 2);
-            const auto component = row.str(offset + 3);
+            const auto chain = ::gemmi::cif::as_string(row[offset + 2]);
+            const auto component = ::gemmi::cif::as_string(row[offset + 3]);
             const auto matches = std::ranges::count_if(
                 selected.residues(), [&](const selection::SelectedResidue& residue) {
                     return residue.residue->subchain == chain &&
