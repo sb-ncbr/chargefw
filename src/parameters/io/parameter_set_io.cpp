@@ -293,6 +293,15 @@ auto ensure_plain_type(const bool plain, const std::string& type, const std::str
     }
 }
 
+// The group classifier types only the atoms of groups, by the group's name, so an empty type could
+// never match. Unknown names are accepted: a later version may know more groups.
+auto ensure_group_name(const bool group, const std::string& type, const std::string& context)
+    -> void {
+    if (group && type.empty()) {
+        throw_error(child_context(context, "type"), "group classifier requires a group name");
+    }
+}
+
 [[nodiscard]] auto parse_atom_key(const Json& key_json, const std::string& context)
     -> AtomParameterKey {
     ensure_object(key_json, context);
@@ -305,6 +314,8 @@ auto ensure_plain_type(const bool plain, const std::string& type, const std::str
     const auto classification = classifier_kind(atom_classification_kind_from_string, classifier,
                                                 child_context(context, "classifier"));
     ensure_plain_type(classification == AtomParameterClassificationKind::plain, type, context);
+    ensure_group_name(classification == AtomParameterClassificationKind::ionizable_group, type,
+                      context);
 
     return AtomParameterKey{
         .atomic_number = atomic_number_from_symbol(element, child_context(context, "element")),
@@ -608,6 +619,11 @@ auto sort_parameter_sets(std::vector<ParameterSet>& parameter_sets) -> void {
             throw std::invalid_argument{"cannot write a parameter key with atomic number " +
                                         std::to_string(key.atomic_number)};
         }
+    }
+    if (key.classification == AtomParameterClassificationKind::ionizable_group &&
+        key.type.empty()) {
+        throw std::invalid_argument{"cannot write a group parameter key without a group name; a "
+                                    "group key must name a group"};
     }
     return "{\"element\": " + json_string(element) + ", " +
            key_classifier_text(to_string(key.classification),

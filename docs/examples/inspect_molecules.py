@@ -8,12 +8,16 @@ from collections import Counter
 from pathlib import Path
 
 import chargefw
+from chargefw.io import BondStrategy, ConformerSelection, InputFormat, RecordSelection
 
 CLASSIFIERS = ("plain", "hbo", "bonded", "degree", "group")
 
 
-def atom_types(molecule: chargefw.Molecule, classifier: str) -> list[tuple[str, str]]:
-    """Return the element and classifier type of every atom, following the parameter-set format."""
+def atom_types(molecule: chargefw.Molecule, classifier: str) -> list[tuple[str, str | None]]:
+    """Return the element and classifier type of every atom, following the parameter-set format.
+
+    The group classifier gives no type (None) to an atom outside every group.
+    """
 
     symbols = [chargefw.periodic_table[number].symbol for number in molecule.atomic_numbers]
     neighbors: list[list[int]] = [[] for _ in symbols]
@@ -26,8 +30,8 @@ def atom_types(molecule: chargefw.Molecule, classifier: str) -> list[tuple[str, 
 
     degree = [len(bonded) for bonded in neighbors]
 
-    def group(atom: int) -> str:
-        """Carboxylate O or guanidinium N, from the bonded atoms alone."""
+    def group(atom: int) -> str | None:
+        """Carboxylate O, guanidinium N, or thiolate S, from the bonded atoms alone."""
         if symbols[atom] == "O" and degree[atom] == 1:
             carbon = neighbors[atom][0]
             terminal_oxygens = sum(
@@ -42,8 +46,16 @@ def atom_types(molecule: chargefw.Molecule, classifier: str) -> list[tuple[str, 
                 )
                 if symbols[carbon] == "C" and degree[carbon] == 3 and nitrogens == 3:
                     return "guanidinium"
-        return ""
+        if symbols[atom] == "S" and degree[atom] == 1:
+            carbon = neighbors[atom][0]
+            terminal_sulfurs = sum(
+                symbols[other] == "S" and degree[other] == 1 for other in neighbors[carbon]
+            )
+            if symbols[carbon] == "C" and degree[carbon] == 4 and terminal_sulfurs == 1:
+                return "thiolate"
+        return None
 
+    types: list[str | None]
     if classifier == "plain":
         types = ["*"] * len(symbols)
     elif classifier == "hbo":
@@ -62,10 +74,10 @@ def atom_types(molecule: chargefw.Molecule, classifier: str) -> list[tuple[str, 
 def inspect_molecules(
     input_path: str | Path,
     *,
-    input_format: str,
-    selection: str = "all",
-    bonds: str | None = None,
-    conformers: str = "all",
+    input_format: InputFormat,
+    selection: RecordSelection = "all",
+    bonds: BondStrategy | None = None,
+    conformers: ConformerSelection = "all",
     classifier: str | None = None,
 ) -> None:
     """Print source identities, dimensions, formal charges, and optional atom-type counts."""
@@ -93,9 +105,12 @@ def inspect_molecules(
         if classifier is None:
             continue
         counts = Counter(atom_types(molecule, classifier))
-        for (symbol, atom_type), count in sorted(counts.items()):
-            # An empty type (no bonds, or no group) is quoted to keep it visible.
-            shown_type = atom_type or '""'
+        for (symbol, atom_type), count in sorted(
+            counts.items(), key=lambda item: (item[0][0], item[0][1] is None, item[0][1] or "")
+        ):
+            # An empty type (an atom without bonds) is quoted to keep it visible; an atom outside
+            # every group has no group type.
+            shown_type = "(none)" if atom_type is None else atom_type or '""'
             print(f"    {symbol:<3} {classifier}={shown_type}: {count}")
 
 

@@ -291,6 +291,18 @@ TEST_CASE("parameter set rejects malformed JSON", "[parameters][io]") {
                      R"({"element": "Zn", "classifier": "plain", "type": "*"}], )"
                      R"("bond": {"classifier": "coordination", "type": "1"}}, "values": [1.0]}]})"),
         parameters::ParseError, snitch::matchers::with_what_contains{"bond.data[0].key.bond.type"});
+    // A group key names a group, also as the atom of a bond key.
+    CHECK_THROWS_MATCHES(
+        load_section(R"("atom": {"names": ["A"], "data": [{"key": )"
+                     R"({"element": "O", "classifier": "group", "type": ""}, "values": [1.0]}]})"),
+        parameters::ParseError, snitch::matchers::with_what_contains{"atom.data[0].key.type"});
+    CHECK_THROWS_MATCHES(
+        load_section(R"("bond": {"names": ["B"], "data": [{"key": {"atoms": [)"
+                     R"({"element": "C", "classifier": "plain", "type": "*"}, )"
+                     R"({"element": "O", "classifier": "group", "type": ""}], )"
+                     R"("bond": {"classifier": "plain", "type": "*"}}, "values": [1.0]}]})"),
+        parameters::ParseError,
+        snitch::matchers::with_what_contains{"bond.data[0].key.atoms[1].type"});
 }
 
 TEST_CASE("parameter set rejects content this version does not read", "[parameters][io]") {
@@ -506,6 +518,25 @@ TEST_CASE("parameter set round trip keeps coordination bond entries", "[paramete
           parameters::BondParameterClassificationKind::coordination);
 }
 
+TEST_CASE("parameter set round trip keeps group names, also ones this version does not know",
+          "[parameters][io]") {
+    using Kind = parameters::AtomParameterClassificationKind;
+    const auto set = parameters::ParameterSet{
+        {.id = "groups", .method_id = "test"},
+        {},
+        parameters::AtomParameters{
+            {{.key = chargefw::test::atom_key(8, Kind::ionizable_group, "carboxylate"),
+              .parameters = {{.name = "A", .value = 1.0}}},
+             {.key = chargefw::test::atom_key(8, Kind::ionizable_group, "sulfonate"),
+              .parameters = {{.name = "A", .value = 2.0}}},
+             {.key = chargefw::test::plain_atom_key(0),
+              .parameters = {{.name = "A", .value = 3.0}}}}}};
+
+    const auto loaded = round_trip(set);
+    check_equal_sets(set, loaded);
+    CHECK(loaded.atom().entries()[1].key.type == "sulfonate");
+}
+
 TEST_CASE("parameter sets that the JSON format cannot represent are not written",
           "[parameters][io]") {
     using AtomEntries = std::vector<parameters::AtomParameterEntry>;
@@ -519,6 +550,10 @@ TEST_CASE("parameter sets that the JSON format cannot represent are not written"
     auto bond_with_plain_typed_atom = chargefw::test::plain_bond_key(1, 8);
     bond_with_plain_typed_atom.second_atom = plain_typed_atom;
     auto unknown_element = chargefw::test::plain_atom_key(200);
+    const auto unnamed_group = chargefw::test::atom_key(
+        8, parameters::AtomParameterClassificationKind::ionizable_group, "");
+    auto bond_with_unnamed_group = chargefw::test::plain_bond_key(6, 8);
+    bond_with_unnamed_group.second_atom = unnamed_group;
     auto typed_coordination = chargefw::test::plain_bond_key(8, 30);
     typed_coordination.bond.classification =
         parameters::BondParameterClassificationKind::coordination;
@@ -535,7 +570,11 @@ TEST_CASE("parameter sets that the JSON format cannot represent are not written"
          {{}, {{.key = typed_coordination, .parameters = value}}}},
         {"bond key with an invalid atom key",
          {{}, {{.key = bond_with_plain_typed_atom, .parameters = value}}}},
-        {"unknown element", {{{.key = unknown_element, .parameters = value}}, {}}}};
+        {"unknown element", {{{.key = unknown_element, .parameters = value}}, {}}},
+        {"group atom key without a group name",
+         {{{.key = unnamed_group, .parameters = value}}, {}}},
+        {"bond key with a group atom key without a group name",
+         {{}, {{.key = bond_with_unnamed_group, .parameters = value}}}}};
 
     for (const auto& [label, entries] : cases) {
         CAPTURE(label);

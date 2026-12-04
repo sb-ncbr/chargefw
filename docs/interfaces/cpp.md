@@ -511,10 +511,13 @@ template:
 `<chargefw/parameterization/parameter_template.h>`, makes one entry for every atom type and bond type
 that occurs in a `PreparedMoleculeCollection` under the classifiers you choose, gives each entry the
 parameter names you pass in a `ParameterNames`, and sets all values to zero. Pass the names the
-method's `requirements()` lists, and the method ID in the metadata. Every atom and bond of those
-molecules matches an entry. With the last argument, `coordination_bonds`, set, the template also has
-an entry with the coordination classifier for every pair of atom types that a coordination bond of the
-molecules joins.
+method's `requirements()` lists, and the method ID in the metadata. Every atom of those molecules
+matches an entry when the names include atom parameters, and every bond when they include bond
+parameters. With `coordination_bonds` set, the template also has an entry with the
+coordination classifier for every pair of atom types that a coordination bond of the molecules joins.
+With the last argument, `groups`, set, the atoms of ionized groups get atom entries with the group
+classifier, in front of the others (when the names include atom parameters); bond entries always use
+the atom classifier, which cannot be the group classifier itself.
 
 `parameter_layout()` and `parameter_values()`, declared in
 `<chargefw/parameterization/parameter_vector.h>`, list the values of a set in a fixed order: the common

@@ -100,13 +100,42 @@ def test_parameter_template_types_atoms_by_their_number_of_bonded_atoms() -> Non
     assert plan is not None
 
 
-def test_parameter_template_types_atoms_by_their_ionized_group() -> None:
-    template = make_parameter_template(water(), "sqeqp", atom_types="group")
+def acetate() -> chargefw.Molecule:
+    return chargefw.Molecule(
+        [6, 6, 8, 8, 1, 1, 1],
+        formal_charges=[0, 0, 0, -1, 0, 0, 0],
+        bonds=[(0, 1, 1), (1, 2, 2), (1, 3, 1), (0, 4, 1), (0, 5, 1), (0, 6, 1)],
+        coordinates=[
+            [0.0, 0.0, 0.0],
+            [1.52, 0.0, 0.0],
+            [2.15, 1.08, 0.0],
+            [2.15, -1.08, 0.0],
+            [-0.37, 1.03, 0.0],
+            [-0.37, -0.51, 0.89],
+            [-0.37, -0.51, -0.89],
+        ],
+    )
+
+
+def test_parameter_template_puts_ionized_group_entries_in_front() -> None:
+    template = make_parameter_template(acetate(), "sqeqp", atom_types="bonded", groups=True)
 
     assert [(key.element, key.classifier, key.type) for key in template.atom_keys] == [
-        ("H", "group", ""),
-        ("O", "group", ""),
+        ("O", "group", "carboxylate"),
+        ("H", "bonded", "C"),
+        ("C", "bonded", "CHHH"),
+        ("C", "bonded", "COO"),
     ]
+    assert all(atom.classifier == "bonded" for key in template.bond_keys for atom in key.atoms)
+    plan = chargefw.assess(
+        acetate(), method="sqeqp", parameter_set=template, execution="full"
+    ).default_plan
+    assert plan is not None
+
+
+def test_parameter_template_rejects_the_group_classifier_alone() -> None:
+    with pytest.raises(ValueError, match="group"):
+        make_parameter_template(acetate(), "sqeqp", atom_types="group")  # type: ignore[arg-type]
 
 
 def test_parameter_template_rejects_bundled_ids_and_methods_without_parameters() -> None:
