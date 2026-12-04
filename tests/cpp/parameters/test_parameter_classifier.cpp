@@ -12,6 +12,7 @@
 #include <chargefw/parameters/models/parameter_set.h>
 #include <chargefw/parameters/models/parameter_set_metadata.h>
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -396,4 +397,84 @@ TEST_CASE("parameter classifier reports missing entries with source indices",
     REQUIRE(result.issues().size() == 1);
     CHECK(result.issues()[0].kind == parameters::ClassificationIssueKind::missing_atom_parameter);
     CHECK(result.issues()[0].location.atom_index == 0);
+}
+
+TEST_CASE("parameter classifier matches coordination bonds to coordination entries only",
+          "[parameters][classifier]") {
+    using Kind = parameters::AtomParameterClassificationKind;
+    using BondKind = parameters::BondParameterClassificationKind;
+    // A water whose oxygen coordinates a zinc ion; Zn-H is a second, unmatched coordination bond.
+    const auto molecule =
+        core::Molecule{{core::Atom{8, 0, "O"}, core::Atom{1, 0, "H1"}, core::Atom{1, 0, "H2"},
+                        core::Atom{30, 2, "ZN"}},
+                       {core::Bond{0, 1}, core::Bond{0, 2}},
+                       {},
+                       "hydrated zinc",
+                       {core::CoordinationBond{3, 0}, core::CoordinationBond{3, 1}}};
+    const auto value = [](const double number) {
+        return std::vector<parameters::NamedParameter>{{.name = "value", .value = number}};
+    };
+    const auto bond_entry = [&](parameters::AtomParameterKey first,
+                                parameters::AtomParameterKey second, const BondKind kind,
+                                const double number) {
+        return parameters::BondParameterEntry{.key = {.first_atom = std::move(first),
+                                                      .second_atom = std::move(second),
+                                                      .bond = bond_type_key(kind, "*")},
+                                              .parameters = value(number)};
+    };
+    const auto atoms = parameters::AtomParameters{
+        {{.key = chargefw::test::atom_key(1, Kind::plain, "*"), .parameters = value(1.0)},
+         {.key = chargefw::test::atom_key(8, Kind::plain, "*"), .parameters = value(2.0)},
+         {.key = chargefw::test::atom_key(30, Kind::plain, "*"), .parameters = value(3.0)}}};
+    const auto with_entries = parameters::ParameterSet{
+        test_metadata(),
+        {},
+        atoms,
+        parameters::BondParameters{{
+            // An ordinary O-Zn entry, which no coordination bond matches.
+            bond_entry(chargefw::test::atom_key(8, Kind::plain, "*"),
+                       chargefw::test::atom_key(30, Kind::plain, "*"), BondKind::plain, 1.0),
+            bond_entry(chargefw::test::atom_key(1, Kind::plain, "*"),
+                       chargefw::test::atom_key(8, Kind::plain, "*"), BondKind::plain, 2.0),
+            // Endpoints in the other order; the first coordination entry that matches wins.
+            bond_entry(chargefw::test::atom_key(30, Kind::plain, "*"),
+                       chargefw::test::atom_key(8, Kind::bonded_elements, "HH"),
+                       BondKind::coordination, 3.0),
+            bond_entry(chargefw::test::atom_key(8, Kind::plain, "*"),
+                       chargefw::test::atom_key(30, Kind::plain, "*"), BondKind::coordination, 4.0),
+        }}};
+
+    const auto classification = classify(molecule, with_entries);
+    REQUIRE(classification.bond().size() == 2);
+    CHECK(classification.bond()[0] == 1);
+    CHECK(classification.bond()[1] == 1);
+    REQUIRE(classification.coordination().size() == 2);
+    CHECK(classification.coordination().entry(0) == std::optional<std::size_t>{2});
+    CHECK_FALSE(classification.coordination().entry(1).has_value());
+
+    // Without coordination entries, nothing is classified, and no coordination bond is missing.
+    const auto without_entries = parameters::ParameterSet{
+        test_metadata(),
+        {},
+        atoms,
+        parameters::BondParameters{
+            {bond_entry(chargefw::test::atom_key(1, Kind::plain, "*"),
+                        chargefw::test::atom_key(8, Kind::plain, "*"), BondKind::plain, 2.0)}}};
+    CHECK(classify(molecule, without_entries).coordination().empty());
+
+    // An ordinary bond does not match a coordination entry.
+    const auto bonded_zinc = core::Molecule{
+        {core::Atom{8, 0, "O"}, core::Atom{30, 0, "ZN"}}, {core::Bond{0, 1}}, {}, "bonded zinc"};
+    const auto only_coordination = parameters::ParameterSet{
+        test_metadata(),
+        {},
+        atoms,
+        parameters::BondParameters{{bond_entry(chargefw::test::atom_key(8, Kind::plain, "*"),
+                                               chargefw::test::atom_key(30, Kind::plain, "*"),
+                                               BondKind::coordination, 4.0)}}};
+    const auto unmatched = parameters::try_classify_parameters(
+        features::TopologyFeatures{bonded_zinc}, only_coordination);
+    REQUIRE_FALSE(unmatched);
+    CHECK(unmatched.issues()[0].kind ==
+          parameters::ClassificationIssueKind::missing_bond_parameter);
 }

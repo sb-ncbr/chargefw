@@ -168,6 +168,10 @@ auto bond_type_for(const core::Molecule& molecule, const std::size_t bond_index,
         }
 
         return std::to_string(core::bond_order_value(molecule.bond(bond_index).order()));
+
+    case BondParameterClassificationKind::coordination:
+        // Coordination keys describe coordination bonds, which matches_coordination_key handles.
+        throw std::logic_error{"an ordinary bond has no coordination type"};
     }
 
     throw std::logic_error{"unknown bond parameter classification"};
@@ -184,22 +188,41 @@ auto matches_atom_key(const features::TopologyFeatures& topology, const std::siz
     return key.type == atom_type_for(topology, atom_index, key.classification, permissive);
 }
 
+// Whether the atoms of a pair match the two atom keys of a bond key, in either order.
+auto matches_endpoints(const features::TopologyFeatures& topology,
+                       const std::size_t first_atom_index, const std::size_t second_atom_index,
+                       const BondParameterKey& key, const bool permissive) -> bool {
+    return (matches_atom_key(topology, first_atom_index, key.first_atom, permissive) &&
+            matches_atom_key(topology, second_atom_index, key.second_atom, permissive)) ||
+           (matches_atom_key(topology, first_atom_index, key.second_atom, permissive) &&
+            matches_atom_key(topology, second_atom_index, key.first_atom, permissive));
+}
+
+// A coordination bond matches only a key with the coordination classifier and the type "*", as a
+// plain key matches only with "*"; its atom keys are matched on the bonds alone, as for any atom.
+auto matches_coordination_key(const features::TopologyFeatures& topology,
+                              const std::size_t coordination_index, const BondParameterKey& key,
+                              const bool permissive) -> bool {
+    if (key.bond.classification != BondParameterClassificationKind::coordination ||
+        key.bond.type != "*") {
+        return false;
+    }
+    const auto& link = topology.molecule().coordination_bonds()[coordination_index];
+    return matches_endpoints(topology, link.first_atom_index(), link.second_atom_index(), key,
+                             permissive);
+}
+
+// An ordinary bond never matches a key with the coordination classifier.
 auto matches_bond_key(const features::TopologyFeatures& topology, const std::size_t bond_index,
                       const BondParameterKey& key, const bool permissive) -> bool {
+    if (key.bond.classification == BondParameterClassificationKind::coordination) {
+        return false;
+    }
     const auto& molecule = topology.molecule();
     const auto& bond = molecule.bond(bond_index);
 
-    const auto first_atom_index = bond.first_atom_index();
-    const auto second_atom_index = bond.second_atom_index();
-
-    const auto forward = matches_atom_key(topology, first_atom_index, key.first_atom, permissive) &&
-                         matches_atom_key(topology, second_atom_index, key.second_atom, permissive);
-
-    const auto reverse =
-        matches_atom_key(topology, first_atom_index, key.second_atom, permissive) &&
-        matches_atom_key(topology, second_atom_index, key.first_atom, permissive);
-
-    if (!forward && !reverse) {
+    if (!matches_endpoints(topology, bond.first_atom_index(), bond.second_atom_index(), key,
+                           permissive)) {
         return false;
     }
 
@@ -319,9 +342,32 @@ auto try_classify_parameters(const features::TopologyFeatures& topology,
         return ClassificationResult{std::move(issues)};
     }
 
-    auto classification =
-        ParameterClassification{AtomParameterClassification{std::move(atom_indices)},
-                                BondParameterClassification{std::move(bond_indices)}};
+    // A coordination bond without a matching entry is not a missing parameter: it is left out of
+    // the methods that use coordination bonds.
+    auto coordination_indices = std::vector<std::optional<std::size_t>>{};
+    const auto has_coordination_entries =
+        std::ranges::any_of(parameters.bond().entries(), [](const BondParameterEntry& entry) {
+            return entry.key.bond.classification == BondParameterClassificationKind::coordination;
+        });
+    if (has_coordination_entries && molecule.coordination_bond_count() > 0) {
+        coordination_indices.reserve(molecule.coordination_bond_count());
+        for (std::size_t index = 0; index < molecule.coordination_bond_count(); ++index) {
+            coordination_indices.push_back(
+                find_entry(parameters.bond(), options,
+                           [&](const BondParameterKey& key, const bool permissive) {
+                               return matches_coordination_key(topology, index, key, permissive);
+                           }));
+        }
+        if (std::ranges::none_of(coordination_indices,
+                                 [](const auto& entry) { return entry.has_value(); })) {
+            coordination_indices.clear();
+        }
+    }
+
+    auto classification = ParameterClassification{
+        AtomParameterClassification{std::move(atom_indices)},
+        BondParameterClassification{std::move(bond_indices)},
+        CoordinationParameterClassification{std::move(coordination_indices)}};
 
     validate_parameter_classification(molecule, parameters, classification);
 

@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -60,6 +61,11 @@ auto make_parameter_template(const features::PreparedMoleculeCollection& molecul
                              const parameters::BondParameterClassificationKind bond_types,
                              parameters::ParameterSetMetadata metadata)
     -> parameters::ParameterSet {
+    // Templates hold the bonds of the molecules; fitting does not handle coordination yet.
+    if (bond_types == parameters::BondParameterClassificationKind::coordination) {
+        throw std::invalid_argument{"a parameter template cannot use the coordination classifier "
+                                    "for bond types"};
+    }
     auto atom_keys = std::set<AtomParameterKey, AtomKeyLess>{};
     auto bond_keys = std::set<BondParameterKey, BondKeyLess>{};
     for (const auto& prepared : molecules.molecules()) {

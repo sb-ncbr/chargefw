@@ -17,7 +17,7 @@ from .._chargefw import parameterization as _native_parameterization
 from .._core import Molecule, MoleculeCollection
 from .._methods import Method
 from .._parameters import ParameterSet
-from .._types import AtomClassifier, BondClassifier
+from .._types import AtomClassifier, TemplateBondClassifier
 
 
 def make_parameter_template(
@@ -25,7 +25,7 @@ def make_parameter_template(
     method: str | Method,
     *,
     atom_types: AtomClassifier,
-    bond_types: BondClassifier = "plain",
+    bond_types: TemplateBondClassifier = "plain",
     id: str = "template",
 ) -> ParameterSet:
     """Make a parameter set with an entry for every atom and bond type of the molecules.

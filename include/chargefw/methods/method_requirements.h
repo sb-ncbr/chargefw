@@ -68,6 +68,9 @@ struct MethodRequirements {
     ResourceRequirements resources{};
     // Numerical/scientific support, independent of cutoff and cover execution support.
     bool supports_fixed_point_sources = false;
+    // The method moves charge along the molecule's coordination bonds that the parameter set has
+    // entries for (bond entries with the coordination classifier), as along its bonds.
+    bool supports_coordination_bonds = false;
 
     [[nodiscard]] auto requires_common_parameters() const noexcept -> bool {
         return !common_parameters.empty();

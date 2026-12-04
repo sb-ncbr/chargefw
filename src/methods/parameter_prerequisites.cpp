@@ -223,6 +223,23 @@ auto check_parameter_prerequisites(const Method& method,
                                    const parameters::ClassificationOptions& classification_options)
     -> CollectionParameterPrerequisiteResult {
     auto result = CollectionParameterPrerequisiteResult{};
+
+    // Entries for coordination bonds would be ignored by a method that does not use them, so the
+    // charges would not be the ones the set was made for.
+    const auto requirements = method.requirements();
+    if (!requirements.supports_coordination_bonds &&
+        std::ranges::any_of(parameter_set.bond().entries(),
+                            [](const parameters::BondParameterEntry& entry) {
+                                return entry.key.bond.classification ==
+                                       parameters::BondParameterClassificationKind::coordination;
+                            })) {
+        result.issues.push_back(
+            PrerequisiteIssue{.kind = PrerequisiteIssueKind::unknown_parameters,
+                              .message = "the parameter set has bond entries with the "
+                                         "coordination classifier, which the method does not use"});
+        return result;
+    }
+
     result.classifications.reserve(molecules.size());
 
     for (std::size_t molecule_index = 0; molecule_index < molecules.size(); ++molecule_index) {

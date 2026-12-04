@@ -323,6 +323,9 @@ auto ensure_plain_type(const bool plain, const std::string& type, const std::str
     const auto classification = classifier_kind(bond_classification_kind_from_string, classifier,
                                                 child_context(context, "classifier"));
     ensure_plain_type(classification == BondParameterClassificationKind::plain, type, context);
+    if (classification == BondParameterClassificationKind::coordination && type != "*") {
+        throw_error(child_context(context, "type"), "coordination classifier requires type '*'");
+    }
 
     return BondTypeKey{.classification = classification, .type = type};
 }
@@ -582,14 +585,16 @@ auto sort_parameter_sets(std::vector<ParameterSet>& parameter_sets) -> void {
 }
 
 // Keys are checked against the rules the reader enforces, so that a written set always loads back.
-[[nodiscard]] auto key_classifier_text(const std::string_view classifier, const bool plain,
+// `wildcard` marks a classifier whose type is always "*" (plain, and the coordination bond key).
+[[nodiscard]] auto key_classifier_text(const std::string_view classifier, const bool wildcard,
                                        const std::string& type) -> std::string {
     if (classifier == "unknown") {
         throw std::invalid_argument{"cannot write a parameter key with an unknown classifier"};
     }
-    if (plain && type != "*") {
-        throw std::invalid_argument{"cannot write a plain parameter key with type '" + type +
-                                    "'; a plain key must have type '*'"};
+    if (wildcard && type != "*") {
+        throw std::invalid_argument{"cannot write a " + std::string{classifier} +
+                                    " parameter key with type '" + type + "'; a " +
+                                    std::string{classifier} + " key must have type '*'"};
     }
     return "\"classifier\": " + json_string(classifier) + ", \"type\": " + json_string(type);
 }
@@ -614,7 +619,9 @@ auto sort_parameter_sets(std::vector<ParameterSet>& parameter_sets) -> void {
 [[nodiscard]] auto bond_type_key_text(const BondTypeKey& key) -> std::string {
     return "{" +
            key_classifier_text(to_string(key.classification),
-                               key.classification == BondParameterClassificationKind::plain,
+                               key.classification == BondParameterClassificationKind::plain ||
+                                   key.classification ==
+                                       BondParameterClassificationKind::coordination,
                                key.type) +
            "}";
 }

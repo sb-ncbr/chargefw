@@ -41,6 +41,10 @@ auto bond_classification_kind_from_string(const std::string_view value)
         return BondParameterClassificationKind::bond_order;
     }
 
+    if (value == "coordination") {
+        return BondParameterClassificationKind::coordination;
+    }
+
     throw std::invalid_argument{"unknown bond parameter classification '" + std::string{value} +
                                 "'"};
 }
@@ -73,6 +77,9 @@ auto to_string(const BondParameterClassificationKind kind) noexcept -> std::stri
 
     case BondParameterClassificationKind::bond_order:
         return "bo";
+
+    case BondParameterClassificationKind::coordination:
+        return "coordination";
     }
 
     return "unknown";
