@@ -219,8 +219,9 @@ TEST_CASE("parameter classifier types the atoms of ionized groups from connectiv
     const core::Molecule acetic_acid{
         std::move(acid_atoms), std::move(acid_bonds), {}, "acetic-acid"};
 
-    // Guanidinium, C(NH2)3+; neutral guanidine, HN=C(NH2)2; and methanethiolate, CH3S-, which is
-    // not one of the groups.
+    // Guanidinium, C(NH2)3+; neutral guanidine, HN=C(NH2)2; methanethiolate, CH3S-; and, in no
+    // group, methanethiol CH3SH, thioformaldehyde H2C=S, and methanedithiolate CH2(S-)2, whose
+    // carbon has two terminal sulfurs.
     const core::Molecule guanidinium{
         {core::Atom{6, 0, "C"}, core::Atom{7, 1, "N1"}, core::Atom{7, 0, "N2"},
          core::Atom{7, 0, "N3"}, core::Atom{1, 0, "H1"}, core::Atom{1, 0, "H2"},
@@ -250,17 +251,56 @@ TEST_CASE("parameter classifier types the atoms of ionized groups from connectiv
          core::Bond{0, 3, core::BondOrder::SINGLE}, core::Bond{0, 4, core::BondOrder::SINGLE}},
         {},
         "methanethiolate"};
-
-    const auto group = parameters::AtomParameterClassificationKind::ionizable_group;
-    const parameters::ParameterSet parameter_set{
-        test_metadata(),
+    // Ethanethiolate as in cysteine: the sulfur on a CH2, drawn without a formal charge (the
+    // classifier reads none).
+    const core::Molecule ethanethiolate{
+        {core::Atom{6, 0, "C1"}, core::Atom{6, 0, "C2"}, core::Atom{16, 0, "S"},
+         core::Atom{1, 0, "H1"}, core::Atom{1, 0, "H2"}, core::Atom{1, 0, "H3"},
+         core::Atom{1, 0, "H4"}, core::Atom{1, 0, "H5"}},
+        {core::Bond{0, 1, core::BondOrder::SINGLE}, core::Bond{1, 2, core::BondOrder::SINGLE},
+         core::Bond{0, 3, core::BondOrder::SINGLE}, core::Bond{0, 4, core::BondOrder::SINGLE},
+         core::Bond{0, 5, core::BondOrder::SINGLE}, core::Bond{1, 6, core::BondOrder::SINGLE},
+         core::Bond{1, 7, core::BondOrder::SINGLE}},
         {},
-        parameters::AtomParameters{{{.key = chargefw::test::atom_key(8, group, "carboxylate"),
-                                     .parameters = {{.name = "value", .value = 1.0}}},
-                                    {.key = chargefw::test::atom_key(7, group, "guanidinium"),
-                                     .parameters = {{.name = "value", .value = 2.0}}},
-                                    {.key = chargefw::test::atom_key(0, group, ""),
-                                     .parameters = {{.name = "value", .value = 3.0}}}}}};
+        "ethanethiolate"};
+    const core::Molecule thiol{
+        {core::Atom{6, 0, "C"}, core::Atom{16, 0, "S"}, core::Atom{1, 0, "H1"},
+         core::Atom{1, 0, "H2"}, core::Atom{1, 0, "H3"}, core::Atom{1, 0, "HS"}},
+        {core::Bond{0, 1, core::BondOrder::SINGLE}, core::Bond{0, 2, core::BondOrder::SINGLE},
+         core::Bond{0, 3, core::BondOrder::SINGLE}, core::Bond{0, 4, core::BondOrder::SINGLE},
+         core::Bond{1, 5, core::BondOrder::SINGLE}},
+        {},
+        "methanethiol"};
+    const core::Molecule thiocarbonyl{{core::Atom{6, 0, "C"}, core::Atom{16, 0, "S"},
+                                       core::Atom{1, 0, "H1"}, core::Atom{1, 0, "H2"}},
+                                      {core::Bond{0, 1, core::BondOrder::DOUBLE},
+                                       core::Bond{0, 2, core::BondOrder::SINGLE},
+                                       core::Bond{0, 3, core::BondOrder::SINGLE}},
+                                      {},
+                                      "thioformaldehyde"};
+    const core::Molecule dithiolate{
+        {core::Atom{6, 0, "C"}, core::Atom{16, -1, "S1"}, core::Atom{16, -1, "S2"},
+         core::Atom{1, 0, "H1"}, core::Atom{1, 0, "H2"}},
+        {core::Bond{0, 1, core::BondOrder::SINGLE}, core::Bond{0, 2, core::BondOrder::SINGLE},
+         core::Bond{0, 3, core::BondOrder::SINGLE}, core::Bond{0, 4, core::BondOrder::SINGLE}},
+        {},
+        "methanedithiolate"};
+
+    // An atom in no group has no group type, so no group entry matches it and it falls through to
+    // the entry behind.
+    const auto group = parameters::AtomParameterClassificationKind::ionizable_group;
+    const auto group_entries = std::vector<parameters::AtomParameterEntry>{
+        {.key = chargefw::test::atom_key(8, group, "carboxylate"),
+         .parameters = {{.name = "value", .value = 1.0}}},
+        {.key = chargefw::test::atom_key(7, group, "guanidinium"),
+         .parameters = {{.name = "value", .value = 2.0}}},
+        {.key = chargefw::test::atom_key(16, group, "thiolate"),
+         .parameters = {{.name = "value", .value = 3.0}}}};
+    auto entries = group_entries;
+    entries.push_back({.key = chargefw::test::plain_atom_key(0),
+                       .parameters = {{.name = "value", .value = 4.0}}});
+    const parameters::ParameterSet parameter_set{
+        test_metadata(), {}, parameters::AtomParameters{std::move(entries)}};
 
     std::vector undrawn_atoms(acetate_molecule.atoms().begin(), acetate_molecule.atoms().end());
     undrawn_atoms[3] = core::Atom{8, 0, "O2"};
@@ -273,24 +313,58 @@ TEST_CASE("parameter classifier types the atoms of ionized groups from connectiv
         const auto classification = classify(molecule, parameter_set);
         CHECK(classification.atom()[2] == 0);
         CHECK(classification.atom()[3] == 0);
-        CHECK(classification.atom()[0] == 2);
+        CHECK(classification.atom()[0] == 3);
+        CHECK(classification.atom()[1] == 3);
     }
     const auto acid = classify(acetic_acid, parameter_set);
-    CHECK(acid.atom()[2] == 2);
-    CHECK(acid.atom()[3] == 2);
+    CHECK(acid.atom()[2] == 3);
+    CHECK(acid.atom()[3] == 3);
 
     const auto cation = classify(guanidinium, parameter_set);
     CHECK(cation.atom()[1] == 1);
     CHECK(cation.atom()[2] == 1);
     CHECK(cation.atom()[3] == 1);
-    CHECK(cation.atom()[0] == 2);
+    CHECK(cation.atom()[0] == 3);
 
     const auto neutral = classify(guanidine, parameter_set);
     for (std::size_t index = 0; index < 4; ++index) {
-        CHECK(neutral.atom()[index] == 2);
+        CHECK(neutral.atom()[index] == 3);
     }
 
-    CHECK(classify(thiolate, parameter_set).atom()[1] == 2);
+    const auto anion = classify(thiolate, parameter_set);
+    CHECK(anion.atom()[1] == 2);
+    CHECK(anion.atom()[0] == 3);
+    CHECK(classify(ethanethiolate, parameter_set).atom()[2] == 2);
+    CHECK(classify(thiol, parameter_set).atom()[1] == 3);
+    CHECK(classify(thiocarbonyl, parameter_set).atom()[1] == 3);
+    const auto two_sulfurs = classify(dithiolate, parameter_set);
+    CHECK(two_sulfurs.atom()[1] == 3);
+    CHECK(two_sulfurs.atom()[2] == 3);
+
+    // A set made before thiolate was a group, with an empty group key in front of a plain entry:
+    // the empty key matches nothing, so the ungrouped carbon and the thiolate sulfur, for which the
+    // set has no entry, both select the plain entry.
+    const parameters::ParameterSet older{
+        test_metadata(),
+        {},
+        parameters::AtomParameters{{{.key = chargefw::test::atom_key(0, group, ""),
+                                     .parameters = {{.name = "value", .value = 1.0}}},
+                                    {.key = chargefw::test::plain_atom_key(0),
+                                     .parameters = {{.name = "value", .value = 2.0}}}}}};
+    const auto older_thiolate = classify(thiolate, older);
+    CHECK(older_thiolate.atom()[0] == 1);
+    CHECK(older_thiolate.atom()[1] == 1);
+
+    // Group entries alone leave the atoms outside groups without a parameter.
+    const parameters::ParameterSet groups_only{
+        test_metadata(), {}, parameters::AtomParameters{group_entries}};
+    const auto charged = acetate(0, -1);
+    const auto uncovered =
+        parameters::try_classify_parameters(features::TopologyFeatures{charged}, groups_only);
+    REQUIRE_FALSE(uncovered);
+    CHECK(uncovered.issues().size() == 5);
+    CHECK(uncovered.issues()[0].location ==
+          core::IssueLocation{.atom_index = 0, .atom_indices = {0}});
 }
 
 TEST_CASE("parameter classifier uses permissive bond-order fallback only when requested",

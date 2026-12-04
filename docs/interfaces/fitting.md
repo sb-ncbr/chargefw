@@ -53,9 +53,16 @@ format](../reference/parameter-format.md):
 | `"hbo"` | the element and the highest order of its bonds | an alcohol (`O/1`) and a carbonyl (`O/2`) are two types |
 | `"bonded"` | the element and the elements of its bonded atoms | an alcohol (`O/CH`) and an ether (`O/CC`) are two types too |
 | `"degree"` | the element and the number of its bonded atoms | an alcohol and an ether are one type (`O/2`), a carbonyl another (`O/1`) |
-| `"group"` | the element and, for a carboxylate oxygen or a guanidinium nitrogen, the group | the two terminal oxygens of a CO₂⁻ group, as in a carboxylate, carbamate, or bicarbonate anion, are one type (`O/carboxylate`), all other oxygens another (`O/`), including the three of carbonate |
 
 `bond_types` is `"plain"` (one type for each pair of atom types) or `"bo"` (also split by bond order).
+
+With `groups=True`, every atom of an ionized group (the `group` classifier: a carboxylate oxygen, a
+guanidinium nitrogen, or a thiolate sulfur) gets an entry for its element and group instead, and
+these entries come first. The two oxygens of a CO₂⁻ group, as in a carboxylate, carbamate, or
+bicarbonate anion, are then one type (`O/carboxylate`) whichever oxygen the input charges, and a
+carboxylate oxygen no longer shares the type of a carbonyl oxygen. The bond entries still use
+`atom_types`. `"group"` itself cannot be `atom_types`, because it gives no type to atoms outside
+groups.
 
 Molecules read from structure files can carry [coordination bonds](../guide/methods.md#coordination-bonds)
 between metal ions and their ligands. A template leaves them out: each ion is then a bonded part of

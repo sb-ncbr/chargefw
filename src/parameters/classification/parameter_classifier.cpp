@@ -80,9 +80,12 @@ struct Site {
 constexpr auto carbon = 6;
 constexpr auto nitrogen = 7;
 constexpr auto oxygen = 8;
+constexpr auto sulfur = 16;
 
 constexpr Site terminal_oxygen{.atomic_number = oxygen, .neighbors = 1};
+constexpr Site terminal_sulfur{.atomic_number = sulfur, .neighbors = 1};
 constexpr Site trigonal_carbon{.atomic_number = carbon, .neighbors = 3};
+constexpr Site tetrahedral_carbon{.atomic_number = carbon, .neighbors = 4};
 constexpr Site trivalent_nitrogen{.atomic_number = nitrogen, .neighbors = 3};
 
 // A member atom on a center that has exactly `count` such members.
@@ -96,12 +99,17 @@ struct GroupPattern {
 // The charged forms of ionizable groups whose atoms have the same neighbour elements as common
 // neutral ones. With explicit hydrogens the protonation state shows in the numbers of bonded
 // atoms, so no drawing (bond orders, placement of formal charges) is consulted: a carboxylic acid
-// has one terminal oxygen, carbonate three, and neutral guanidine a nitrogen with two neighbours.
+// has one terminal oxygen, carbonate three, neutral guanidine a nitrogen with two neighbours, and a
+// thiol a sulfur with two; a thiocarbonyl sulfur sits on a carbon with three neighbours. The list
+// can grow: an atom of a group that a parameter set has no entry for falls through to the entries
+// behind, as before the group was named. Patterns do not overlap.
 constexpr std::array group_patterns{
     GroupPattern{
         .name = "carboxylate", .member = terminal_oxygen, .center = trigonal_carbon, .count = 2},
     GroupPattern{
         .name = "guanidinium", .member = trivalent_nitrogen, .center = trigonal_carbon, .count = 3},
+    GroupPattern{
+        .name = "thiolate", .member = terminal_sulfur, .center = tetrahedral_carbon, .count = 1},
 };
 
 auto matches(const features::TopologyFeatures& topology, const std::size_t atom_index,
@@ -110,9 +118,10 @@ auto matches(const features::TopologyFeatures& topology, const std::size_t atom_
            topology.degree(atom_index) == site.neighbors;
 }
 
-// The group an atom is a member of, or "" for none.
+// The group an atom is a member of; an atom in no group has no group type, so no group entry
+// matches it.
 auto ionizable_group_type(const features::TopologyFeatures& topology, const std::size_t atom_index)
-    -> std::string {
+    -> std::optional<std::string> {
     for (const auto& group : group_patterns) {
         if (!matches(topology, atom_index, group.member)) {
             continue;
@@ -129,12 +138,14 @@ auto ionizable_group_type(const features::TopologyFeatures& topology, const std:
             }
         }
     }
-    return "";
+    return std::nullopt;
 }
 
+// The type of an atom under a classifier, or none when the classifier does not type the atom (the
+// group classifier for an atom outside every group).
 auto atom_type_for(const features::TopologyFeatures& topology, const std::size_t atom_index,
                    const AtomParameterClassificationKind classification, const bool permissive)
-    -> std::string {
+    -> std::optional<std::string> {
     switch (classification) {
     case AtomParameterClassificationKind::plain:
         return "*";
@@ -185,7 +196,8 @@ auto matches_atom_key(const features::TopologyFeatures& topology, const std::siz
         return false;
     }
 
-    return key.type == atom_type_for(topology, atom_index, key.classification, permissive);
+    const auto type = atom_type_for(topology, atom_index, key.classification, permissive);
+    return type && key.type == *type;
 }
 
 // Whether the atoms of a pair match the two atom keys of a bond key, in either order.
@@ -260,10 +272,15 @@ auto atom_key_less(const AtomParameterKey& first, const AtomParameterKey& second
 }
 
 auto atom_type_key(const features::TopologyFeatures& topology, const std::size_t atom_index,
-                   const AtomParameterClassificationKind classification) -> AtomParameterKey {
-    return {.atomic_number = topology.molecule().atom(atom_index).atomic_number(),
-            .classification = classification,
-            .type = atom_type_for(topology, atom_index, classification, false)};
+                   const AtomParameterClassificationKind classification)
+    -> std::optional<AtomParameterKey> {
+    auto type = atom_type_for(topology, atom_index, classification, false);
+    if (!type) {
+        return std::nullopt;
+    }
+    return AtomParameterKey{.atomic_number = topology.molecule().atom(atom_index).atomic_number(),
+                            .classification = classification,
+                            .type = std::move(*type)};
 }
 
 auto bond_type_key(const features::TopologyFeatures& topology, const std::size_t bond_index,
@@ -273,11 +290,14 @@ auto bond_type_key(const features::TopologyFeatures& topology, const std::size_t
     const auto& bond = molecule.bond(bond_index);
     auto lower = atom_type_key(topology, bond.first_atom_index(), atom_classification);
     auto upper = atom_type_key(topology, bond.second_atom_index(), atom_classification);
-    if (atom_key_less(upper, lower)) {
+    if (!lower || !upper) {
+        throw std::logic_error{"bond endpoints need a classifier that types every atom"};
+    }
+    if (atom_key_less(*upper, *lower)) {
         std::swap(lower, upper);
     }
-    return {.first_atom = std::move(lower),
-            .second_atom = std::move(upper),
+    return {.first_atom = std::move(*lower),
+            .second_atom = std::move(*upper),
             .bond = {.classification = bond_classification,
                      .type = bond_type_for(molecule, bond_index, bond_classification, false)}};
 }

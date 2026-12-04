@@ -121,7 +121,12 @@ Atom keys support these classifiers:
 | `hbo` | The highest order of the atom's bonds, as a string; `"0"` for an atom without bonds | An atom with a double bond has type `"2"` |
 | `bonded` | The element symbols of the bonded atoms, one per bond, in alphabetical order; `""` for an atom without bonds | Carbon bonded to C, N, and O has type `"CNO"`; a methyl carbon bonded to another carbon `"CHHH"` |
 | `degree` | The number of bonded atoms, as a string; `"0"` for an atom without bonds | Carbon bonded to C, N, and O has type `"3"`; a methyl carbon `"4"` |
-| `group` | The ionized group the atom belongs to, from connectivity alone (explicit hydrogens): `"carboxylate"` (a terminal O on a C with three neighbors, two of them terminal O: also the CO₂⁻ of a carbamate or bicarbonate anion, but not carbonate, whose C has three terminal O) or `"guanidinium"` (an N with three neighbors on a C bonded to three such N, as in arginine); `""` for other atoms, including the groups' central carbons | Both oxygens of a carboxylate have type `"carboxylate"` whichever oxygen the input charges; the oxygens of a carboxylic acid have type `""` |
+| `group` | The ionized group the atom belongs to, from connectivity alone (explicit hydrogens): `"carboxylate"` (a terminal O on a C with three neighbors, two of them terminal O: also the CO₂⁻ of a carbamate or bicarbonate anion, but not carbonate, whose C has three terminal O), `"guanidinium"` (an N with three neighbors on a C bonded to three such N, as in arginine), or `"thiolate"` (a terminal S on a C with four neighbors and no other terminal S, as in deprotonated cysteine). An atom in no group, including the groups' central carbons, has no type, so no `group` entry matches it and it falls through to the entries behind; a `group` key must name a group | Both oxygens of a carboxylate have type `"carboxylate"` whichever oxygen the input charges; the oxygens of a carboxylic acid, the sulfur of a thiol, and a thiocarbonyl sulfur match no `group` entry |
+
+The list of groups can grow in later versions. A parameter set that has no entry for a newly added
+group is unaffected: the group's atoms fall through to the same entries as before, so every atom
+selects the same entry. Names this version does not know are read and written unchanged and match no atom;
+a later version that knows such a name matches its atoms.
 
 Bond keys support these classifiers:
 

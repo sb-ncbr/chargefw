@@ -7,11 +7,14 @@
 - New atom classifier `degree`: an atom's type is its number of bonded atoms. A parameter set can
   use it for atom entries and for the atoms of bond entries, for example as a coarser entry behind
   `bonded` entries. `make_parameter_template()` accepts `atom_types="degree"`.
-- New atom classifier `group`: carboxylate oxygens have the type `carboxylate` and guanidinium
-  nitrogens (as in arginine) the type `guanidinium`, found from the bonded atoms and hydrogens alone,
-  so that both oxygens of a carboxylate get the same type whichever one the input charges. Other
-  atoms, including the groups' central carbons, have the type `""`. `make_parameter_template()`
-  accepts `atom_types="group"`.
+- New atom classifier `group`: carboxylate oxygens have the type `carboxylate`, guanidinium
+  nitrogens (as in arginine) the type `guanidinium`, and thiolate sulfurs (as in deprotonated
+  cysteine) the type `thiolate`, found from the bonded atoms and hydrogens alone, so that both
+  oxygens of a carboxylate get the same type whichever one the input charges. Other atoms, including
+  the groups' central carbons, have no group type and fall through to the entries behind, so a group
+  added in a later version leaves the entries selected by a set without an entry for it unchanged; a
+  `group` key must name a group. `make_parameter_template(..., groups=True)` puts group entries in front of the entries of
+  `atom_types`.
 
 ### Coordination bonds
 

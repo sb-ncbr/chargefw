@@ -7,6 +7,7 @@
 #include <chargefw/parameters/models/common_parameters.h>
 
 #include <cstddef>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -60,12 +61,25 @@ auto make_parameter_template(const features::PreparedMoleculeCollection& molecul
                              const parameters::AtomParameterClassificationKind atom_types,
                              const parameters::BondParameterClassificationKind bond_types,
                              parameters::ParameterSetMetadata metadata,
-                             const bool coordination_bonds) -> parameters::ParameterSet {
+                             const bool coordination_bonds, const bool groups)
+    -> parameters::ParameterSet {
     // bond_types gives the types of the bonds, which are never coordination types.
     if (bond_types == parameters::BondParameterClassificationKind::coordination) {
         throw std::invalid_argument{"a parameter template cannot use the coordination classifier "
                                     "for bond types"};
     }
+    // The group classifier types only the atoms of groups, so it cannot cover a molecule alone.
+    if (atom_types == parameters::AtomParameterClassificationKind::ionizable_group) {
+        throw std::invalid_argument{
+            "a parameter template cannot use the group classifier for atom types; group entries "
+            "come in front of the entries of another classifier (groups=true)"};
+    }
+    // Every atom and bond endpoint has a type under atom_types.
+    const auto base_key = [&](const features::TopologyFeatures& topology,
+                              const std::size_t atom_index) {
+        return *parameters::detail::atom_type_key(topology, atom_index, atom_types);
+    };
+    auto group_keys = std::set<AtomParameterKey, AtomKeyLess>{};
     auto atom_keys = std::set<AtomParameterKey, AtomKeyLess>{};
     auto bond_keys = std::set<BondParameterKey, BondKeyLess>{};
     for (const auto& prepared : molecules.molecules()) {
@@ -73,8 +87,17 @@ auto make_parameter_template(const features::PreparedMoleculeCollection& molecul
         const auto& topology = prepared.topology();
         if (!names.atom.empty()) {
             for (std::size_t atom_index = 0; atom_index < molecule.atom_count(); ++atom_index) {
-                atom_keys.insert(
-                    parameters::detail::atom_type_key(topology, atom_index, atom_types));
+                // An atom of a group matches its group entry, so it needs no entry behind it.
+                auto group = groups
+                                 ? parameters::detail::atom_type_key(
+                                       topology, atom_index,
+                                       parameters::AtomParameterClassificationKind::ionizable_group)
+                                 : std::nullopt;
+                if (group) {
+                    group_keys.insert(std::move(*group));
+                } else {
+                    atom_keys.insert(base_key(topology, atom_index));
+                }
             }
         }
         if (!names.bond.empty()) {
@@ -85,10 +108,8 @@ auto make_parameter_template(const features::PreparedMoleculeCollection& molecul
             if (coordination_bonds) {
                 // The atom types come from the bonds alone, as when the entries are matched.
                 for (const auto& link : molecule.coordination_bonds()) {
-                    auto lower = parameters::detail::atom_type_key(
-                        topology, link.first_atom_index(), atom_types);
-                    auto upper = parameters::detail::atom_type_key(
-                        topology, link.second_atom_index(), atom_types);
+                    auto lower = base_key(topology, link.first_atom_index());
+                    auto upper = base_key(topology, link.second_atom_index());
                     if (AtomKeyLess{}(upper, lower)) {
                         std::swap(lower, upper);
                     }
@@ -104,7 +125,10 @@ auto make_parameter_template(const features::PreparedMoleculeCollection& molecul
     }
 
     auto atom_entries = std::vector<parameters::AtomParameterEntry>{};
-    atom_entries.reserve(atom_keys.size());
+    atom_entries.reserve(group_keys.size() + atom_keys.size());
+    for (const auto& key : group_keys) {
+        atom_entries.push_back({.key = key, .parameters = zero_parameters(names.atom)});
+    }
     for (const auto& key : atom_keys) {
         atom_entries.push_back({.key = key, .parameters = zero_parameters(names.atom)});
     }
