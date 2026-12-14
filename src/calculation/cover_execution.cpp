@@ -1,56 +1,41 @@
 #include "calculation/cover_execution.h"
 
-#include "calculation/fixed_charge_partition.h"
 #include "calculation/parallel_for.h"
 #include "calculation/reduced_execution.h"
 
-#include <chargefw/features/conformer_features.h>
+#include <chargefw/charges/atomic_charges.h>
 #include <chargefw/features/spatial_fragment.h>
-#include <chargefw/methods/method.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <span>
 #include <stdexcept>
-#include <utility>
+#include <vector>
 
 namespace chargefw::calculation {
 namespace {
 
-[[nodiscard]] auto calculate_target(
-    const methods::ApplicableMethod& selected, const features::PreparedMolecule& source,
-    const parameters::ParameterClassification* source_classification,
-    const std::size_t conformer_index, const double radius, const std::size_t max_threads,
-    const detail::ProgressContext& progress_ctx,
-    const detail::FixedChargePartitionTarget* partition_target) -> charges::AtomicCharges {
-    const auto& source_molecule = source.molecule();
-    auto values = std::vector<double>(source_molecule.atom_count());
-    const auto charge_context =
-        detail::prepare_reduced_charge_context(selected, source, source_classification);
-    const auto fixed_sources =
-        partition_target == nullptr
-            ? std::vector<methods::FixedPointSource>{}
-            : detail::materialize_fixed_point_sources(*partition_target, conformer_index);
-    const features::ConformerFeatures source_geometry{source_molecule, conformer_index};
-    const features::SpatialFragmentBuilder fragment_builder{source, source_geometry};
-
+// Atoms are assigned to pivots in source order, and each keeps its charge from the fragment around
+// its pivot.
+auto calculate_target(const detail::ReducedTarget& target, const std::span<double> values) -> void {
     struct WorkItem {
         std::size_t pivot_source_atom_index;
         std::size_t owned_count = 0;
     };
 
     const auto unassigned = std::numeric_limits<std::size_t>::max();
-    auto owners = std::vector<std::size_t>(source_molecule.atom_count(), unassigned);
+    auto owners = std::vector<std::size_t>(values.size(), unassigned);
     auto work_items = std::vector<WorkItem>{};
-    for (std::size_t pivot_source_atom_index = 0;
-         pivot_source_atom_index < source_molecule.atom_count(); ++pivot_source_atom_index) {
+    for (std::size_t pivot_source_atom_index = 0; pivot_source_atom_index < values.size();
+         ++pivot_source_atom_index) {
         if (owners[pivot_source_atom_index] != unassigned) {
             continue;
         }
 
         const auto work_item_index = work_items.size();
         work_items.push_back(WorkItem{.pivot_source_atom_index = pivot_source_atom_index});
-        for (const auto source_atom_index : fragment_builder.atom_indices_within(
+        for (const auto source_atom_index : target.fragments.atom_indices_within(
                  pivot_source_atom_index, detail::cover_retained_radius)) {
             if (owners[source_atom_index] == unassigned) {
                 owners[source_atom_index] = work_item_index;
@@ -68,14 +53,13 @@ namespace {
     }
 
     ::chargefw::calculation::detail::progress_for_indexed(
-        work_items.size(), max_threads, progress_ctx, [&](const std::size_t work_item_index) {
+        work_items.size(), target.max_threads, target.progress,
+        [&](const std::size_t work_item_index) {
             const auto pivot_source_atom_index =
                 work_items[work_item_index].pivot_source_atom_index;
-            detail::with_fragment_failure_context(
-                "cover", pivot_source_atom_index, partition_target, [&] {
-                    const auto fragment = fragment_builder.build(pivot_source_atom_index, radius);
-                    const auto fragment_charges = detail::calculate_fragment_charges(
-                        selected, source_classification, fragment, charge_context, fixed_sources);
+            target.calculate_fragment(
+                pivot_source_atom_index, [&](const features::SpatialFragment& fragment,
+                                             const charges::AtomicCharges& fragment_charges) {
                     const auto local_to_source = fragment.local_to_source_atom_indices();
                     auto assigned_count = std::size_t{0};
                     for (std::size_t local_atom_index = 0;
@@ -92,9 +76,6 @@ namespace {
                     }
                 });
         });
-
-    detail::enforce_conserved_charges(values, charge_context);
-    return detail::assembled_charges(std::move(values));
 }
 
 } // namespace

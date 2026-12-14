@@ -5,7 +5,6 @@
 
 #include <chargefw/calculation/observer.h>
 
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -14,9 +13,7 @@
 #include <mutex>
 #include <optional>
 #include <string_view>
-#include <utility>
 
-#include <oneapi/tbb/global_control.h>
 #include <oneapi/tbb/parallel_for.h>
 #include <oneapi/tbb/task_arena.h>
 
@@ -110,7 +107,6 @@ template <typename Function>
 auto progress_for_indexed(const std::size_t count, const std::size_t max_threads,
                           const ProgressContext& ctx, Function&& function) -> void {
     if (count == 0) {
-        parallel_for_indexed(count, max_threads, std::forward<Function>(function));
         return;
     }
 

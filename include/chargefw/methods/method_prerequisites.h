@@ -5,6 +5,7 @@
 #include <chargefw/features/prepared_molecule_collection.h>
 #include <chargefw/methods/method_options.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>

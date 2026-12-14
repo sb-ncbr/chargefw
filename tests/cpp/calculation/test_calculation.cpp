@@ -511,7 +511,7 @@ TEST_CASE("execution warns about close atoms only for methods using coordinates"
 TEST_CASE("a parameter set with values the method does not use is rejected",
           "[calculation][calculation]") {
     // EEM uses the atom parameters A and B; a set made for a variant with a third term must not
-    // give charges without it.
+    // give charges without it. The set is wrong for every molecule, so the issue names none.
     const auto atom_parameters = [](const int atomic_number, const double a) {
         return parameters::AtomParameterEntry{
             .key = chargefw::test::atom_key(
@@ -521,7 +521,8 @@ TEST_CASE("a parameter set with values the method does not use is rejected",
                            {.name = "C", .value = 0.5}}};
     };
     const auto assessment = calculation::assess(calculation::AssessmentRequest{
-        .molecules = core::MoleculeCollection{std::vector{chargefw::test::make_water()}},
+        .molecules = core::MoleculeCollection{std::vector{chargefw::test::make_water(),
+                                                          chargefw::test::make_water()}},
         .parameter_sets = {parameters::ParameterSet{
             parameters::ParameterSetMetadata{.id = "extra-term", .method_id = "eem"},
             parameters::CommonParameters{{{.name = "kappa", .value = 1.0}}},
@@ -532,8 +533,9 @@ TEST_CASE("a parameter set with values the method does not use is rejected",
     CHECK(assessment.default_plan() == nullptr);
     REQUIRE(assessment.rejections().size() == 1);
     REQUIRE(assessment.rejections()[0].issues.size() == 1);
-    CHECK(std::get<methods::PrerequisiteIssue>(assessment.rejections()[0].issues[0]).kind ==
-          methods::PrerequisiteIssueKind::unknown_parameters);
+    const auto& issue = std::get<methods::PrerequisiteIssue>(assessment.rejections()[0].issues[0]);
+    CHECK(issue.kind == methods::PrerequisiteIssueKind::unknown_parameters);
+    CHECK_FALSE(issue.molecule_index.has_value());
 }
 
 TEST_CASE("missing parameters give one issue for the atoms and one for the bonds",

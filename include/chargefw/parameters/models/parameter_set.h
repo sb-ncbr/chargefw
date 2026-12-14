@@ -5,6 +5,7 @@
 #include <chargefw/parameters/models/common_parameters.h>
 #include <chargefw/parameters/models/parameter_set_metadata.h>
 
+#include <cstdint>
 #include <string_view>
 
 namespace chargefw::parameters {

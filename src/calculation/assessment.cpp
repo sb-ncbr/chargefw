@@ -58,19 +58,6 @@ namespace {
     return parameter_id_of(first) < parameter_id_of(second);
 }
 
-[[nodiscard]] auto ranked_candidates(const methods::ApplicabilityResult& applicability)
-    -> std::vector<const methods::ApplicableMethod*> {
-    auto candidates = std::vector<const methods::ApplicableMethod*>{};
-    candidates.reserve(applicability.applicable.size());
-    for (const auto& candidate : applicability.applicable) {
-        candidates.push_back(&candidate);
-    }
-    std::ranges::sort(candidates, [](const auto* first, const auto* second) {
-        return ranks_before(*first, *second);
-    });
-    return candidates;
-}
-
 // The method a request names. Every check that needs it asks here, so that an unknown ID is the
 // same error whichever check comes first.
 [[nodiscard]] auto requested_method(const std::string& id) -> const methods::Method& {
@@ -317,14 +304,14 @@ auto AssessmentResult::assess_prepared(
         applicable_methods.push_back(method);
     }
 
-    state->applicability =
+    auto applicability =
         methods::find_applicable_methods({.molecules = state->prepared_molecules,
                                           .methods = applicable_methods,
                                           .parameter_sets = state->parameter_sets,
                                           .classification_options = classification_options,
                                           .method_options = method_options});
-    rejections.reserve(rejections.size() + state->applicability.rejected.size());
-    for (const auto& candidate : state->applicability.rejected) {
+    rejections.reserve(rejections.size() + applicability.rejected.size());
+    for (const auto& candidate : applicability.rejected) {
         auto issues = std::vector<RejectionIssue>{};
         issues.reserve(candidate.issues.size());
         for (const auto& issue : candidate.issues) {
@@ -344,7 +331,10 @@ auto AssessmentResult::assess_prepared(
             .issues = std::move(issues),
         });
     }
-    const auto candidates = ranked_candidates(state->applicability);
+    // Sorted before the first plan points into it, and not changed afterwards.
+    auto& candidates = state->candidates;
+    candidates = std::move(applicability.applicable);
+    std::ranges::sort(candidates, ranks_before);
     const auto policy_for = [&execution_selection](const ExecutionMode mode) {
         const auto radius = mode == ExecutionMode::full
                                 ? std::optional<double>{}
@@ -383,21 +373,21 @@ auto AssessmentResult::assess_prepared(
             ExecutionPlan{state, candidate, policy_for(mode), std::move(assessment.issues)});
     };
 
-    for (const auto* candidate : candidates) {
+    for (const auto& candidate : candidates) {
         switch (execution_selection.mode()) {
         case ExecutionSelectionMode::automatic:
-            consider_mode(*candidate, ExecutionMode::full, false);
-            consider_mode(*candidate, ExecutionMode::cutoff, false);
-            consider_mode(*candidate, ExecutionMode::cover, false);
+            consider_mode(candidate, ExecutionMode::full, false);
+            consider_mode(candidate, ExecutionMode::cutoff, false);
+            consider_mode(candidate, ExecutionMode::cover, false);
             break;
         case ExecutionSelectionMode::full:
-            consider_mode(*candidate, ExecutionMode::full, true);
+            consider_mode(candidate, ExecutionMode::full, true);
             break;
         case ExecutionSelectionMode::cutoff:
-            consider_mode(*candidate, ExecutionMode::cutoff, true);
+            consider_mode(candidate, ExecutionMode::cutoff, true);
             break;
         case ExecutionSelectionMode::cover:
-            consider_mode(*candidate, ExecutionMode::cover, true);
+            consider_mode(candidate, ExecutionMode::cover, true);
             break;
         }
     }

@@ -2,6 +2,7 @@
 #include "calculation/target_execution.h"
 #include "features/topology_helpers.h"
 #include "methods/coordination_links.h"
+#include "methods/method_call.h"
 #include "methods/reference_charges.h"
 #include "parameters/classification/classification_checks.h"
 
@@ -42,6 +43,46 @@ class CompensatedSum {
     double sum_ = 0.0;
     double compensation_ = 0.0;
 };
+
+auto validate_reduced_request(const methods::ApplicableMethod& selected,
+                              const ExecutionPolicy& policy, const ExecutionMode mode) -> void {
+    if (policy.mode() != mode) {
+        throw std::invalid_argument{"reduced executor received an unexpected execution policy"};
+    }
+    const auto requirements = selected.method->requirements();
+    const auto supports_mode = mode == ExecutionMode::cutoff
+                                   ? requirements.resources.supports_cutoff
+                                   : requirements.resources.supports_cover;
+    if (!requirements.coordinates || !supports_mode) {
+        throw std::invalid_argument{"method '" + std::string{selected.method->id()} +
+                                    "' does not support " + std::string{to_string(mode)} +
+                                    " execution"};
+    }
+    if (requirements.resources.reduced_charge_policy == methods::ReducedChargePolicy::unsupported) {
+        throw std::invalid_argument{"method '" + std::string{selected.method->id()} +
+                                    "' has no fragment target-charge policy"};
+    }
+}
+
+auto enforce_conserved_charges(std::vector<double>& values, const ReducedChargeContext& context)
+    -> void {
+    if (values.size() != context.reference_charges.size()) {
+        throw std::invalid_argument{"assembled charges and source references have different sizes"};
+    }
+    for (const auto& group : context.conservation_groups) {
+        auto reference_total = CompensatedSum{};
+        auto calculated_total = CompensatedSum{};
+        for (const auto atom_index : group) {
+            reference_total.add(context.reference_charges.at(atom_index));
+            calculated_total.add(values.at(atom_index));
+        }
+        const auto delta = (reference_total.value() - calculated_total.value()) /
+                           static_cast<double>(group.size());
+        for (const auto atom_index : group) {
+            values[atom_index] += delta;
+        }
+    }
+}
 
 } // namespace
 
@@ -85,26 +126,6 @@ auto project_classification(const parameters::ParameterClassification& source,
         parameters::BondParameterClassification{std::move(bond_parameter_entry_indices)},
         parameters::CoordinationParameterClassification{
             std::move(coordination_parameter_entry_indices)}};
-}
-
-auto validate_reduced_request(const methods::ApplicableMethod& selected,
-                              const ExecutionPolicy& policy, const ExecutionMode mode) -> void {
-    if (policy.mode() != mode) {
-        throw std::invalid_argument{"reduced executor received an unexpected execution policy"};
-    }
-    const auto requirements = selected.method->requirements();
-    const auto supports_mode = mode == ExecutionMode::cutoff
-                                   ? requirements.resources.supports_cutoff
-                                   : requirements.resources.supports_cover;
-    if (!requirements.coordinates || !supports_mode) {
-        throw std::invalid_argument{"method '" + std::string{selected.method->id()} +
-                                    "' does not support " + std::string{to_string(mode)} +
-                                    " execution"};
-    }
-    if (requirements.resources.reduced_charge_policy == methods::ReducedChargePolicy::unsupported) {
-        throw std::invalid_argument{"method '" + std::string{selected.method->id()} +
-                                    "' has no fragment target-charge policy"};
-    }
 }
 
 auto prepare_reduced_charge_context(
@@ -176,26 +197,6 @@ auto fragment_target_charge(const ReducedChargeContext& context,
         target += context.reference_charges.at(source_atom_index);
     }
     return target;
-}
-
-auto enforce_conserved_charges(std::vector<double>& values, const ReducedChargeContext& context)
-    -> void {
-    if (values.size() != context.reference_charges.size()) {
-        throw std::invalid_argument{"assembled charges and source references have different sizes"};
-    }
-    for (const auto& group : context.conservation_groups) {
-        auto reference_total = CompensatedSum{};
-        auto calculated_total = CompensatedSum{};
-        for (const auto atom_index : group) {
-            reference_total.add(context.reference_charges.at(atom_index));
-            calculated_total.add(values.at(atom_index));
-        }
-        const auto delta = (reference_total.value() - calculated_total.value()) /
-                           static_cast<double>(group.size());
-        for (const auto atom_index : group) {
-            values[atom_index] += delta;
-        }
-    }
 }
 
 auto calculate_fragment_charges(const methods::ApplicableMethod& selected,
@@ -274,8 +275,34 @@ auto calculate_reduced_charges(const ExecutionMode mode, const methods::Applicab
                 fixed_charge_partition == nullptr
                     ? nullptr
                     : std::addressof(fixed_charge_partition->targets.at(target_ctx.molecule_index));
-            return calculate_target(selected, molecule, classification, *conformer_index, *radius,
-                                    fragment_max_threads, target_ctx, partition_target);
+            auto values = std::vector<double>(molecule.molecule().atom_count());
+            const auto charge_context =
+                prepare_reduced_charge_context(selected, molecule, classification);
+            const auto fixed_sources =
+                partition_target == nullptr
+                    ? std::vector<methods::FixedPointSource>{}
+                    : materialize_fixed_point_sources(*partition_target, *conformer_index);
+            const features::ConformerFeatures geometry{molecule.molecule(), *conformer_index};
+            const features::SpatialFragmentBuilder fragments{molecule, geometry};
+
+            calculate_target(ReducedTarget{.mode = mode,
+                                           .selected = selected,
+                                           .classification = classification,
+                                           .charge_context = charge_context,
+                                           .fixed_sources = fixed_sources,
+                                           .fragments = fragments,
+                                           .radius = *radius,
+                                           .partition_target = partition_target,
+                                           .max_threads = fragment_max_threads,
+                                           .progress = target_ctx},
+                             values);
+            enforce_conserved_charges(values, charge_context);
+            // Values that are not finite numbers are a failure of the whole target.
+            try {
+                return charges::AtomicCharges{std::move(values)};
+            } catch (const charges::NonFiniteCharges&) {
+                throw methods::detail::non_finite_charges_failure();
+            }
         });
 }
 

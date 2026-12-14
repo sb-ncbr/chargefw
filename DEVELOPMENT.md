@@ -362,8 +362,10 @@ they want to inspect or reuse its concrete plans.
 
 Imported records keep reader metadata beside the normalized molecule rather than inside
 `core::Molecule`. The metadata owns only source correspondence, record-local import policy, diagnostics,
-and a small connectivity summary; it does not retain source documents, parser objects, normalized-value
-snapshots, or per-bond provenance.
+and a small connectivity summary; it does not retain parser objects, normalized-value snapshots, or
+per-bond provenance. PDB and mmCIF records also share the source text, read-only, so that the mmCIF
+annotation writer can add charges to the original mmCIF document, or to an mmCIF conversion of the PDB
+input, and check that all records come from one input. Record equality ignores it.
 
 The application-facing charge result owns those ordered imported records together with the toolkit-neutral
 execution result. The writers consume that boundary directly, keeping source correspondence out of the

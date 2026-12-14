@@ -15,6 +15,9 @@
   added in a later version leaves the entries selected by a set without an entry for it unchanged; a
   `group` key must name a group. `make_parameter_template(..., groups=True)` puts group entries in front of the entries of
   `atom_types`.
+- A parameter set that lacks values the method needs, or has values it does not use, is rejected
+  with each such issue once, with `molecule_index` `None`, instead of once for every molecule. Such
+  a set is also rejected when there are no molecules.
 
 ### Coordination bonds
 
