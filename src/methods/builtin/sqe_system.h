@@ -1,17 +1,19 @@
 #pragma once
 
+#include <chargefw/charges/atomic_charges.h>
 #include <chargefw/methods/calculation_input.h>
 
 #include <Eigen/Core>
 
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
 namespace chargefw::methods::builtin::sqe_core {
 
-// The SQE equations of one input with at least one link. Shared by calculate() and by the exact
-// derivatives (src/parameterization), so that both solve the same system.
+// The SQE equations of one input with at least one link, as solve() leaves them. The exact
+// derivatives (src/parameterization) reuse them, so that both use the same system.
 struct System {
     // J: hardness on the diagonal, the atom-atom interactions off it.
     Eigen::MatrixXd charge_matrix;
@@ -20,26 +22,25 @@ struct System {
     // The atoms (i, j) of each link: the bonds, then the coordination bonds the parameter set has
     // entries for (methods/coordination_links.h).
     std::vector<std::pair<Eigen::Index, Eigen::Index>> bonds;
-    // S = T J T^T + diag(kappa); after solve(), its lower triangle holds the Cholesky factor.
+    // S = T J T^T + diag(kappa); its lower triangle holds the Cholesky factor.
     Eigen::MatrixXd split_matrix;
     // T r.
     Eigen::VectorXd split_rhs;
-    // p, set by solve().
+    // p.
     Eigen::VectorXd split_charges;
 };
 
-// Checks fixed sources and the optional initial-charge count.
-auto validate_input(const CalculationInput& input, std::span<const double> initial_charge_values)
-    -> void;
+// The charges of one input and the system that gave them. Without a link, the charges are zero or
+// the initial charges, and there is no system.
+struct Solution {
+    charges::AtomicCharges charges;
+    std::optional<System> system;
+};
 
-[[nodiscard]] auto build_system(const CalculationInput& input,
-                                std::span<const double> initial_charge_values) -> System;
-
-// Factorizes S in place and solves S p = T r. Throws when S is not positive definite.
-auto solve(System& system) -> void;
-
-// q = T^T p + q_initial.
-[[nodiscard]] auto atom_charges(const System& system) -> Eigen::VectorXd;
+// The charges of every SQE-family method, with its initial charges, if any. Throws MethodFailure
+// when S is not positive definite and charges::NonFiniteCharges for charges that are not finite.
+[[nodiscard]] auto solve(const CalculationInput& input,
+                         std::span<const double> initial_charge_values = {}) -> Solution;
 
 // The initial charges of SQE+qp (sqeqp.cpp), as its calculate() uses them.
 struct ParameterizedInitialCharges {

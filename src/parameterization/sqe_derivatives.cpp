@@ -22,7 +22,6 @@
 #include "features/topology_helpers.h"
 #include "methods/atom_parameter_values.h"
 #include "methods/builtin/initial_charges.h"
-#include "methods/builtin/sqe.h"
 #include "methods/builtin/sqe_system.h"
 #include "methods/coordination_links.h"
 #include "methods/linear_algebra/dense_product.h"
@@ -80,7 +79,7 @@ struct WidthDerivatives {
     const auto& geometry = input.geometry();
     const auto atom_count = input.molecule().atom_count();
     const auto n = static_cast<Eigen::Index>(atom_count);
-    // As in build_system(): the pair loop reads widths O(n^2) times.
+    // As in build_system() (sqe.cpp): the pair loop reads widths O(n^2) times.
     const auto width =
         methods::detail::atom_parameter_values(input.parameters(), "width", atom_count);
 
@@ -229,33 +228,17 @@ class SqeLinearization final : public LinearizedCharges {
     Eigen::VectorXd width_terms_;
 };
 
-// The charges of sqe_core::calculate() with these initial charges, and their derivatives.
+// The charges of the SQE-family methods with these initial charges, and their derivatives.
 [[nodiscard]] auto linearize_sqe(const CalculationInput& input,
                                  const std::span<const double> initial_charge_values)
     -> std::unique_ptr<SqeLinearization> {
-    if (input.molecule().bond_count() == 0 &&
-        methods::detail::matched_coordination_bonds(input.molecule(),
-                                                    input.parameters().classification())
-            .empty()) {
-        // Without a link, calculate() returns the zero or initial charges.
-        const auto charges = sqe_core::calculate(input, initial_charge_values);
-        return std::make_unique<SqeLinearization>(
-            Eigen::Map<const Eigen::VectorXd>{charges.data(),
-                                              static_cast<Eigen::Index>(charges.size())},
-            std::nullopt, WidthDerivatives{});
-    }
-
-    // The checks and the system of calculate().
-    sqe_core::validate_input(input, initial_charge_values);
-    auto system = sqe_core::build_system(input, initial_charge_values);
-    sqe_core::solve(system);
-    Eigen::VectorXd charges = sqe_core::atom_charges(system);
-    // The check calculate() gets from AtomicCharges, which rejects non-finite charges.
-    static_cast<void>(charges::AtomicCharges{
-        std::vector<double>(charges.data(), charges.data() + charges.size())});
-
-    return std::make_unique<SqeLinearization>(std::move(charges), std::move(system),
-                                              width_derivatives(input));
+    auto solution = sqe_core::solve(input, initial_charge_values);
+    const auto charges = solution.charges.values();
+    auto widths = solution.system.has_value() ? width_derivatives(input) : WidthDerivatives{};
+    return std::make_unique<SqeLinearization>(
+        Eigen::Map<const Eigen::VectorXd>{charges.data(),
+                                          static_cast<Eigen::Index>(charges.size())},
+        std::move(solution.system), std::move(widths));
 }
 
 // The linear part of the SQE+qp normalization of q0 (component_normalized_charges()): subtracts

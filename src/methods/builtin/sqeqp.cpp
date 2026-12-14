@@ -40,8 +40,7 @@ auto sqe_core::parameterized_initial_charges(const CalculationInput& input)
 }
 
 auto SQEqpMethod::calculate(const CalculationInput& input) const -> charges::AtomicCharges {
-    return charges::AtomicCharges{
-        sqe_core::calculate(input, sqe_core::parameterized_initial_charges(input).values)};
+    return sqe_core::solve(input, sqe_core::parameterized_initial_charges(input).values).charges;
 }
 
 auto SQEqpMethod::estimate(const TargetSize& target, const MethodOptions& /*options*/) const

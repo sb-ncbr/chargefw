@@ -3,15 +3,10 @@
 #include <chargefw/methods/method.h>
 
 #include <span>
-#include <vector>
 
 namespace chargefw::methods::builtin {
 
 namespace sqe_core {
-
-[[nodiscard]] auto calculate(const CalculationInput& input,
-                             std::span<const double> initial_charge_values = {})
-    -> std::vector<double>;
 
 [[nodiscard]] auto estimate(const TargetSize& target, bool initial_charges) -> ResourceEstimate;
 

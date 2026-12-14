@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -81,8 +82,11 @@ auto sqe_core::estimate(const TargetSize& target, const bool initial_charges) ->
                           (initial_charges ? 2.0 * n * n : 0.0)};
 }
 
-auto sqe_core::build_system(const CalculationInput& input,
-                            const std::span<const double> initial_charge_values) -> System {
+namespace {
+
+[[nodiscard]] auto build_system(const CalculationInput& input,
+                                const std::span<const double> initial_charge_values)
+    -> sqe_core::System {
     const auto& molecule = input.molecule();
     const auto& geometry = input.geometry();
     const auto& parameters = input.parameters();
@@ -114,7 +118,7 @@ auto sqe_core::build_system(const CalculationInput& input,
     const auto n = static_cast<Eigen::Index>(atom_count);
     const auto m = static_cast<Eigen::Index>(link_count);
 
-    auto system = System{};
+    auto system = sqe_core::System{};
     auto& charge_matrix = system.charge_matrix;
     auto& initial_charges = system.initial_charges;
     charge_matrix = Eigen::MatrixXd::Zero(n, n);
@@ -191,7 +195,8 @@ auto sqe_core::build_system(const CalculationInput& input,
     return system;
 }
 
-auto sqe_core::solve(System& system) -> void {
+// Factorizes S in place and solves S p = T r.
+auto solve_split_charges(sqe_core::System& system) -> void {
     // S is symmetric; a positive definite S means the energy has a unique minimum. Any other
     // system (indefinite, semidefinite, or nearly singular to working precision) is rejected
     // rather than solved. The calling execution adds the molecule, conformer, and fragment.
@@ -205,7 +210,8 @@ auto sqe_core::solve(System& system) -> void {
     linear_algebra::cholesky_solve_in_place(system.split_matrix, system.split_charges);
 }
 
-auto sqe_core::atom_charges(const System& system) -> Eigen::VectorXd {
+// q = T^T p + q_initial.
+[[nodiscard]] auto atom_charges(const sqe_core::System& system) -> Eigen::VectorXd {
     Eigen::VectorXd charges = Eigen::VectorXd::Zero(system.charge_matrix.rows());
     for (Eigen::Index a = 0; a < system.split_charges.size(); ++a) {
         const auto [i, j] = system.bonds[static_cast<std::size_t>(a)];
@@ -220,8 +226,8 @@ auto sqe_core::atom_charges(const System& system) -> Eigen::VectorXd {
     return charges;
 }
 
-auto sqe_core::validate_input(const CalculationInput& input,
-                              const std::span<const double> initial_charge_values) -> void {
+auto validate_input(const CalculationInput& input,
+                    const std::span<const double> initial_charge_values) -> void {
     methods::detail::validate_fixed_source_input(input, "SQE-family");
     const auto atom_count = input.molecule().atom_count();
     if (!initial_charge_values.empty() && initial_charge_values.size() != atom_count) {
@@ -229,9 +235,10 @@ auto sqe_core::validate_input(const CalculationInput& input,
     }
 }
 
-auto sqe_core::calculate(const CalculationInput& input,
-                         const std::span<const double> initial_charge_values)
-    -> std::vector<double> {
+} // namespace
+
+auto sqe_core::solve(const CalculationInput& input,
+                     const std::span<const double> initial_charge_values) -> Solution {
     validate_input(input, initial_charge_values);
     const auto& molecule = input.molecule();
 
@@ -241,26 +248,24 @@ auto sqe_core::calculate(const CalculationInput& input,
         methods::detail::matched_coordination_bonds(molecule, input.parameters().classification())
             .size();
 
-    if (atom_count == 0) {
-        return {};
-    }
-
     if (link_count == 0) {
-        if (initial_charge_values.empty()) {
-            return std::vector<double>(atom_count, 0.0);
-        }
-
-        return {initial_charge_values.begin(), initial_charge_values.end()};
+        auto charges =
+            initial_charge_values.empty()
+                ? std::vector<double>(atom_count, 0.0)
+                : std::vector<double>(initial_charge_values.begin(), initial_charge_values.end());
+        return {.charges = charges::AtomicCharges{std::move(charges)}, .system = std::nullopt};
     }
 
     auto system = build_system(input, initial_charge_values);
-    solve(system);
+    solve_split_charges(system);
     const Eigen::VectorXd charges = atom_charges(system);
-    return {charges.data(), charges.data() + charges.size()};
+    return {.charges = charges::AtomicCharges{std::vector<double>(charges.data(),
+                                                                  charges.data() + charges.size())},
+            .system = std::move(system)};
 }
 
 auto SQEMethod::calculate(const CalculationInput& input) const -> charges::AtomicCharges {
-    return charges::AtomicCharges{sqe_core::calculate(input)};
+    return sqe_core::solve(input).charges;
 }
 
 auto SQEMethod::estimate(const TargetSize& target, const MethodOptions& /*options*/) const
