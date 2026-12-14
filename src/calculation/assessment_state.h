@@ -39,7 +39,8 @@ struct AssessmentState {
     std::unique_ptr<FixedChargePartition> fixed_charge_partition;
     // With fixed ions, the active parts of the molecules.
     features::PreparedMoleculeCollection prepared_molecules;
-    methods::ApplicabilityResult applicability;
+    // The applicable candidates, best first. The plans point into it.
+    std::vector<methods::ApplicableMethod> candidates;
     std::vector<Rejection> rejections;
     // Every input issue of the molecules, whichever plan is executed.
     std::vector<InputIssue> input_warnings;
