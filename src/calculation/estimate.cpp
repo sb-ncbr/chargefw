@@ -37,7 +37,7 @@ auto estimate(const ExecutionPlan& plan, const std::size_t max_threads)
     const auto& molecules = plan.state_->prepared_molecules;
     const auto targets = detail::make_calculation_targets(
         molecules, reduced || selected.method->requirements().coordinates);
-    const auto threads = static_cast<double>(detail::thread_count(max_threads));
+    const auto threads = detail::thread_count(max_threads);
 
     auto result = methods::ResourceEstimate{};
     auto full_workspaces = std::vector<double>{};
@@ -79,12 +79,13 @@ auto estimate(const ExecutionPlan& plan, const std::size_t max_threads)
             {.atoms = fragment_atoms, .bonds = fragment_bonds}, selected.method_options);
         result.operations += fragments * cost.operations;
         workspace_memory =
-            std::max(workspace_memory, std::min(threads, fragments) * cost.memory_bytes);
+            std::max(workspace_memory,
+                     std::min(static_cast<double>(threads), fragments) * cost.memory_bytes);
     }
 
     if (!reduced) {
         // Whole targets run in parallel, so the largest workspaces may coincide.
-        const auto concurrent = std::min(static_cast<std::size_t>(threads), full_workspaces.size());
+        const auto concurrent = std::min(threads, full_workspaces.size());
         const auto concurrent_end =
             full_workspaces.begin() + static_cast<std::ptrdiff_t>(concurrent);
         std::ranges::partial_sort(full_workspaces, concurrent_end, std::greater{});

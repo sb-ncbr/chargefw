@@ -18,7 +18,8 @@ struct CalculationRequest {
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
     const methods::ApplicableMethod& selected;
     ExecutionPolicy execution_policy{};
-    // Zero uses oneTBB's currently allowed parallelism.
+    // Zero uses one thread per physical core, capped by oneTBB's allowed parallelism, or that
+    // parallelism when the cores are unknown.
     std::size_t max_threads = 0;
     // Non-owning observer for progress and cancellation.
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)

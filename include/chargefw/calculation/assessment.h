@@ -4,7 +4,6 @@
 #include <chargefw/calculation/execution_policy.h>
 #include <chargefw/calculation/input_issues.h>
 #include <chargefw/core/molecule_collection.h>
-#include <chargefw/features/prepared_molecule_collection.h>
 #include <chargefw/methods/method_options.h>
 #include <chargefw/methods/method_prerequisites.h>
 #include <chargefw/methods/method_requirements.h>
@@ -34,7 +33,6 @@ class CalculationObserver;
 namespace detail {
 struct AssessmentState;
 struct AssessmentAccess;
-struct FixedChargePartition;
 } // namespace detail
 struct AssessmentRequest;
 struct ExecutionResult;
