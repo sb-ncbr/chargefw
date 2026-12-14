@@ -412,18 +412,14 @@ def calculate(
         fixed_ions=fixed_ions,
         settings=settings,
     )
-    plan = assessment.default_plan
-    if plan is None:
-        result = CalculationResult._create(
-            assessment._native.calculate_default(native_observer),
-            collection,
-            assessment._requested,
-            methods,
-            assessment._parameter_sets,
-            assessment.rejections,
-        )
-    else:
-        result = plan._execute(None, native_observer)
+    result = CalculationResult._create(
+        assessment._native.calculate_default(native_observer),
+        collection,
+        assessment._requested,
+        methods,
+        assessment._parameter_sets,
+        assessment.rejections,
+    )
 
     # Raised here rather than in a helper, so that the traceback ends at this function.
     error, cautions = _outcome(result)
