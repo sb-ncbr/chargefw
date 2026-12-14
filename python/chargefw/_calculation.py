@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Iterable, Mapping, Sequence
-from threading import Lock
 
 from ._calculation_options import FixedAtomCharge, RequestedCalculation
 from ._calculation_values import (
@@ -93,34 +92,10 @@ set_public_module(
     CoordinationBondRecord,
 )
 
-_bundled_parameter_catalog: _native_parameters._NativeParameterCatalog | None = None
-_bundled_parameter_descriptors: ParameterSetCatalog | None = None
-_bundled_parameter_catalog_lock = Lock()
-
-
-def _default_parameter_catalog() -> _native_parameters._NativeParameterCatalog:
-    global _bundled_parameter_catalog
-    if _bundled_parameter_catalog is None:
-        with _bundled_parameter_catalog_lock:
-            if _bundled_parameter_catalog is not None:
-                return _bundled_parameter_catalog
-            _bundled_parameter_catalog = _native_parameters._load_bundled_parameter_catalog()
-    return _bundled_parameter_catalog
-
-
-def _default_parameter_descriptors() -> ParameterSetCatalog:
-    global _bundled_parameter_descriptors
-    catalog = _default_parameter_catalog()
-    if _bundled_parameter_descriptors is None:
-        with _bundled_parameter_catalog_lock:
-            if _bundled_parameter_descriptors is None:
-                _bundled_parameter_descriptors = ParameterSetCatalog(
-                    tuple(ParameterSet._create(value) for value in catalog._descriptors())
-                )
-    return _bundled_parameter_descriptors
-
-
-_parameter_set_catalog = _default_parameter_descriptors()
+_bundled_parameter_catalog = _native_parameters._load_bundled_parameter_catalog()
+_parameter_set_catalog = ParameterSetCatalog(
+    tuple(ParameterSet._create(value) for value in _bundled_parameter_catalog._descriptors())
+)
 parameter_sets: Mapping[str, ParameterSet] = _parameter_set_catalog
 methods: Mapping[str, Method] = _method_catalog(_parameter_set_catalog)
 
@@ -168,7 +143,7 @@ def _requested_parameter_set(parameter_set: str | ParameterSet | None) -> Parame
 
 
 def _native_catalog_for(parameter_set: ParameterSet) -> _native_parameters._NativeParameterCatalog:
-    return parameter_set._native or _default_parameter_catalog()
+    return parameter_set._native or _bundled_parameter_catalog
 
 
 def read_parameter_set(path: str | os.PathLike[str]) -> ParameterSet:
@@ -221,7 +196,7 @@ def _parameter_catalogs(
 
     if parameter_set is not None and parameter_set._native is not None:
         return parameter_set._native, ParameterSetCatalog((*parameter_sets.values(), parameter_set))
-    return _default_parameter_catalog(), parameter_sets
+    return _bundled_parameter_catalog, parameter_sets
 
 
 def _as_collection(value: Molecule | MoleculeCollection | Iterable[Molecule]) -> MoleculeCollection:
