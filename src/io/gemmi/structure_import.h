@@ -15,19 +15,14 @@
 
 namespace chargefw::io::gemmi::structure_import {
 
-struct SourceModelMapping {
-    SourceConformerReference conformer;
-};
-
 // explicit_bonds are the bonds read from the file, when the bond strategy reads them. The record
 // receives the warnings about them too.
-[[nodiscard]] auto
-make_record(const ::gemmi::Structure& structure,
-            std::span<const selection::SelectedModel> selected_models,
-            MoleculeRecordIdentity identity, RecordSelection selection, BondStrategy bond_strategy,
-            const ComponentDictionary* dictionary, ConformerSelection conformer_selection,
-            bonds::ExplicitBonds explicit_bonds, std::string name, MolecularSourceFormat format,
-            std::vector<SourceModelMapping> source_models, SourceConnectivity source_connectivity)
-    -> ImportedMoleculeRecord;
+[[nodiscard]] auto make_record(const ::gemmi::Structure& structure,
+                               std::span<const selection::SelectedModel> selected_models,
+                               MoleculeRecordIdentity identity, const StructureOptions& options,
+                               bonds::ExplicitBonds explicit_bonds, std::string name,
+                               MolecularSourceFormat format,
+                               std::vector<SourceConformerReference> source_conformers,
+                               SourceConnectivity source_connectivity) -> ImportedMoleculeRecord;
 
 } // namespace chargefw::io::gemmi::structure_import

@@ -367,34 +367,33 @@ void share_equal_labels(const std::span<SourceAtomReference> sites,
 
 auto make_record(const ::gemmi::Structure& structure,
                  const std::span<const selection::SelectedModel> selected_models,
-                 MoleculeRecordIdentity identity, const RecordSelection selection,
-                 const BondStrategy bond_strategy, const ComponentDictionary* const dictionary,
-                 const ConformerSelection conformer_selection,
+                 MoleculeRecordIdentity identity, const StructureOptions& options,
                  ::chargefw::io::gemmi::bonds::ExplicitBonds explicit_bonds, std::string name,
-                 const MolecularSourceFormat format, std::vector<SourceModelMapping> source_models,
+                 const MolecularSourceFormat format,
+                 std::vector<SourceConformerReference> source_conformers,
                  const SourceConnectivity source_connectivity) -> ImportedMoleculeRecord {
     if (structure.models.empty()) {
         throw std::logic_error{"structural input contains no models"};
     }
 
     const auto retained_model_count =
-        conformer_selection == ConformerSelection::all ? structure.models.size() : std::size_t{1};
+        options.conformers == ConformerSelection::all ? structure.models.size() : std::size_t{1};
     if (selected_models.size() != retained_model_count) {
         throw std::logic_error{"structural selection does not match retained models"};
     }
 
     const auto& selected_model = selected_models.front();
     auto first = import_reference(selected_model);
-    if (source_models.size() != retained_model_count || source_models.empty() ||
-        source_models.front().conformer.sites.size() != first.atoms.size()) {
+    if (source_conformers.size() != retained_model_count || source_conformers.empty() ||
+        source_conformers.front().sites.size() != first.atoms.size()) {
         throw std::logic_error{"structural source mapping does not match selected models"};
     }
 
     auto source_orders = std::vector<std::vector<std::size_t>>{};
-    source_orders.reserve(source_models.size());
-    for (auto& source_model : source_models) {
-        auto order = source_order(source_model.conformer.sites);
-        source_model.conformer.sites = reordered(std::move(source_model.conformer.sites), order);
+    source_orders.reserve(source_conformers.size());
+    for (auto& source_conformer : source_conformers) {
+        auto order = source_order(source_conformer.sites);
+        source_conformer.sites = reordered(std::move(source_conformer.sites), order);
         source_orders.push_back(std::move(order));
     }
     first.atoms = reordered(std::move(first.atoms), source_orders.front());
@@ -407,7 +406,7 @@ auto make_record(const ::gemmi::Structure& structure,
                             std::to_string(structure.models.front().num));
 
     for (std::size_t index = 1;
-         index < structure.models.size() && conformer_selection == ConformerSelection::all;
+         index < structure.models.size() && options.conformers == ConformerSelection::all;
          ++index) {
         const auto model_components = components(selected_models[index], source_orders[index]);
         if (model_components != component_instances) {
@@ -416,41 +415,35 @@ auto make_record(const ::gemmi::Structure& structure,
                 "structural models do not contain the same selected component instances",
                 {}};
         }
-        auto positions = conformer_positions(
-            selected_models[index], first.atoms, source_models.front().conformer.sites,
-            source_models[index].conformer.sites, source_orders[index]);
-        share_equal_labels(source_models[index].conformer.sites,
-                           source_models.front().conformer.sites);
+        auto positions = conformer_positions(selected_models[index], first.atoms,
+                                             source_conformers.front().sites,
+                                             source_conformers[index].sites, source_orders[index]);
+        share_equal_labels(source_conformers[index].sites, source_conformers.front().sites);
         conformers.emplace_back(std::move(positions), std::to_string(structure.models[index].num));
     }
 
     // The dictionary is one of the sources of bonds only under these two strategies.
     const auto* const consulted_dictionary =
-        bond_strategy == BondStrategy::templates || bond_strategy == BondStrategy::hybrid
-            ? dictionary
+        options.bonds == BondStrategy::templates || options.bonds == BondStrategy::hybrid
+            ? options.components.get()
             : nullptr;
     const auto skipped_symmetry_connections = explicit_bonds.skipped_symmetry_connections;
     auto aromatic_bonds = std::move(explicit_bonds.aromatic_bonds);
-    auto assignment = ::chargefw::io::gemmi::bonds::assign(selected_model, bond_strategy,
-                                                           dictionary, std::move(explicit_bonds));
+    auto assignment = ::chargefw::io::gemmi::bonds::assign(
+        selected_model, options.bonds, options.components.get(), std::move(explicit_bonds));
     auto bonds = remap_bonds(std::move(assignment.bonds), source_orders.front());
     auto coordination_bonds =
         remap_coordination_bonds(std::move(assignment.coordination_bonds), source_orders.front());
 
-    auto atom_references = source_models.front().conformer.sites;
-    auto conformer_references = std::vector<SourceConformerReference>{};
-    conformer_references.reserve(source_models.size());
-    for (auto& source_model : source_models) {
-        conformer_references.push_back(std::move(source_model.conformer));
-    }
+    auto atom_references = source_conformers.front().sites;
     auto metadata = MoleculeImportMetadata{
         .format = format,
         .atoms = std::move(atom_references),
-        .conformers = std::move(conformer_references),
-        .policy = {.selection = std::string{::chargefw::io::to_string(selection)},
+        .conformers = std::move(source_conformers),
+        .policy = {.selection = std::string{::chargefw::io::to_string(options.selection)},
                    .alternate_locations = "first-source-order",
-                   .conformers = std::string{::chargefw::io::to_string(conformer_selection)},
-                   .bonds = std::string{::chargefw::io::to_string(bond_strategy)},
+                   .conformers = std::string{::chargefw::io::to_string(options.conformers)},
+                   .bonds = std::string{::chargefw::io::to_string(options.bonds)},
                    .components = consulted_dictionary != nullptr
                                      ? std::optional{consulted_dictionary->version()}
                                      : std::nullopt},
@@ -463,9 +456,9 @@ auto make_record(const ::gemmi::Structure& structure,
         issues.push_back(
             bond_orders_unknown(std::move(assignment.unknown_order_indices), bonds, metadata));
     }
-    if (bond_strategy != BondStrategy::none) {
+    if (options.bonds != BondStrategy::none) {
         if (auto diagnostic = unbonded_residue_atoms(bonds, metadata.components, metadata.atoms,
-                                                     bond_strategy, consulted_dictionary)) {
+                                                     options.bonds, consulted_dictionary)) {
             issues.push_back(std::move(*diagnostic));
         }
     }

@@ -105,11 +105,11 @@ class ParserAtomSiteIds {
 [[nodiscard]] auto
 make_source_mappings(::gemmi::cif::Block& block,
                      const std::span<const gemmi::selection::SelectedModel> selected_models)
-    -> std::vector<gemmi::structure_import::SourceModelMapping> {
+    -> std::vector<SourceConformerReference> {
     // Gemmi built the structure while each _atom_site.id held its row position plus one, so an
     // atom's serial number names its row. Only the rows of selected atoms are decoded.
     auto atom_sites = gemmi::mmcif_labels::source_atom_sites(block);
-    auto result = std::vector<gemmi::structure_import::SourceModelMapping>{};
+    auto result = std::vector<SourceConformerReference>{};
     result.reserve(selected_models.size());
     for (std::size_t model_index = 0; model_index < selected_models.size(); ++model_index) {
         const auto& selected = selected_models[model_index];
@@ -133,9 +133,8 @@ make_source_mappings(::gemmi::cif::Block& block,
                 .structural_labels = std::make_shared<const SourceStructuralLabels>(
                     gemmi::mmcif_labels::decode_source_labels(row))});
         }
-        result.push_back(gemmi::structure_import::SourceModelMapping{
-            .conformer = SourceConformerReference{
-                .position = model_index, .id = std::move(model_id), .sites = std::move(mapped)}});
+        result.push_back(SourceConformerReference{
+            .position = model_index, .id = std::move(model_id), .sites = std::move(mapped)});
     }
     return result;
 }
@@ -286,7 +285,7 @@ auto MmcifReader::Impl::read_block(::gemmi::cif::Block& block, const std::size_t
                                                            options_.conformers, atom_name);
     auto source_models = make_source_mappings(block, selected_models);
     for (std::size_t index = 0; index < selected_models.size(); ++index) {
-        selected_models[index].normalize_component_names(source_models[index].conformer.sites);
+        selected_models[index].normalize_component_names(source_models[index].sites);
     }
     auto explicit_bonds = gemmi::bonds::ExplicitBonds{};
     if (options_.bonds == BondStrategy::explicit_bonds || options_.bonds == BondStrategy::hybrid) {
@@ -297,8 +296,7 @@ auto MmcifReader::Impl::read_block(::gemmi::cif::Block& block, const std::size_t
         structure, selected_models,
         MoleculeRecordIdentity{
             .source_name = source_, .record_index = record_index, .record_id = block.name},
-        options_.selection, options_.bonds, options_.components.get(), options_.conformers,
-        std::move(explicit_bonds), structure.name.empty() ? block.name : structure.name,
+        options_, std::move(explicit_bonds), structure.name.empty() ? block.name : structure.name,
         MolecularSourceFormat::mmcif, std::move(source_models), source_connectivity(block));
     record.import_metadata->source_text = text_;
     // Either category, as the annotating writer refuses a block that has either.

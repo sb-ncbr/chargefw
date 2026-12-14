@@ -135,8 +135,7 @@ struct PdbSource {
 [[nodiscard]] auto
 source_models(const ::gemmi::Structure& structure, const StructureOptions& options,
               const std::span<const gemmi::selection::SelectedModel> selected_models,
-              const std::vector<PdbSourceModel>& source)
-    -> std::vector<gemmi::structure_import::SourceModelMapping> {
+              const std::vector<PdbSourceModel>& source) -> std::vector<SourceConformerReference> {
     const auto retained_count =
         options.conformers == ConformerSelection::all ? structure.models.size() : std::size_t{1};
     if (source.size() != structure.models.size()) {
@@ -145,7 +144,7 @@ source_models(const ::gemmi::Structure& structure, const StructureOptions& optio
         throw ParseError{
             ParseErrorKind::malformed, "PDB source mapping does not match parsed models", {}};
     }
-    auto result = std::vector<gemmi::structure_import::SourceModelMapping>{};
+    auto result = std::vector<SourceConformerReference>{};
     result.reserve(retained_count);
     for (std::size_t model_index = 0; model_index < retained_count; ++model_index) {
         const auto& selected = selected_models[model_index];
@@ -172,9 +171,8 @@ source_models(const ::gemmi::Structure& structure, const StructureOptions& optio
             sites.push_back(source[model_index].sites[found->second.front()].reference);
             source_indices.erase(found);
         }
-        result.push_back(gemmi::structure_import::SourceModelMapping{
-            .conformer = SourceConformerReference{
-                .position = model_index, .id = source[model_index].id, .sites = std::move(sites)}});
+        result.push_back(SourceConformerReference{
+            .position = model_index, .id = source[model_index].id, .sites = std::move(sites)});
     }
     return result;
 }
@@ -207,7 +205,7 @@ source_models(const ::gemmi::Structure& structure, const StructureOptions& optio
     const auto parsed_source = parse_source(contents, retained_models);
     auto mappings = source_models(structure, options, selected_models, parsed_source.models);
     for (std::size_t index = 0; index < selected_models.size(); ++index) {
-        selected_models[index].normalize_component_names(mappings[index].conformer.sites);
+        selected_models[index].normalize_component_names(mappings[index].sites);
     }
     auto explicit_bonds = gemmi::bonds::ExplicitBonds{};
     if (options.bonds == BondStrategy::explicit_bonds || options.bonds == BondStrategy::hybrid) {
@@ -217,8 +215,7 @@ source_models(const ::gemmi::Structure& structure, const StructureOptions& optio
         structure, selected_models,
         MoleculeRecordIdentity{
             .source_name = std::move(source_name), .record_index = 0, .record_id = name},
-        options.selection, options.bonds, options.components.get(), options.conformers,
-        std::move(explicit_bonds), name, MolecularSourceFormat::pdb, std::move(mappings),
+        options, std::move(explicit_bonds), name, MolecularSourceFormat::pdb, std::move(mappings),
         parsed_source.connectivity);
     record.import_metadata->source_text = std::make_shared<const std::string>(std::move(contents));
     return record;
