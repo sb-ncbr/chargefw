@@ -112,7 +112,7 @@ def test_compressed_fit_does_not_follow_a_combination_the_data_barely_sees() -> 
     # The data determines x0 - x1 only through a derivative of 1e-7. Plain least squares follows it
     # to x = (-9999999, 10000000); the compressed fit leaves it, as documented, and stays at sensible
     # values with half of the sum of squares left.
-    J = np.array([[1.0, 1.0], [0.0, 1e-7]])
+    J = np.array([[1.0, 1.0], [0.0, 1e-7]], dtype=np.float64)
 
     def residuals(x: Vector) -> Vector:
         return J @ x - np.ones(2)
