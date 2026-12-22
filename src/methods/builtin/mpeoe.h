@@ -29,7 +29,7 @@ class MPEOEMethod final : public Method {
         requirements.atom_parameters = {"A", "B"};
         requirements.bond_parameters = {"f"};
         requirements.resources.time = ComplexityTerm::atoms_plus_bonds;
-        requirements.resources.memory = ComplexityTerm::atoms;
+        requirements.resources.memory = ComplexityTerm::atoms_plus_bonds;
         return requirements;
     }
 

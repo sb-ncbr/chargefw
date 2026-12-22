@@ -11,8 +11,8 @@
 #include <chargefw/parameters/models/parameter_view.h>
 
 #include <snitch/snitch.hpp>
-#include <stdexcept>
 #include <type_traits>
+#include <vector>
 
 namespace features = chargefw::features;
 namespace parameters = chargefw::parameters;
@@ -50,17 +50,6 @@ TEST_CASE("parameter view exposes immutable classified parameter access", "[para
     CHECK(atom_indices[1] == 0);
     CHECK(atom_indices[2] == 0);
     CHECK(view.common("common") == 4.0);
-    CHECK(view.atom("atom")[0] == 2.0);
-    CHECK(view.atom("atom")[1] == 1.0);
-    CHECK(view.atom("atom")[2] == 1.0);
-    CHECK(view.bond("bond")[0] == 3.0);
-    CHECK(view.bond("bond")[1] == 3.0);
-    for (std::size_t index = 0; index < water.atom_count(); ++index) {
-        CHECK(view.atom("atom").at(index) == view.atom("atom")[index]);
-    }
-    for (std::size_t index = 0; index < water.bond_count(); ++index) {
-        CHECK(view.bond("bond").at(index) == view.bond("bond")[index]);
-    }
-    CHECK_THROWS_AS(view.atom("atom").at(water.atom_count()), std::out_of_range);
-    CHECK_THROWS_AS(view.bond("bond").at(water.bond_count()), std::out_of_range);
+    CHECK(view.atom("atom") == std::vector{2.0, 1.0, 1.0});
+    CHECK(view.bond("bond") == std::vector{3.0, 3.0});
 }

@@ -20,7 +20,6 @@
 #include "parameterization/parameter_columns.h"
 
 #include "features/topology_helpers.h"
-#include "methods/atom_parameter_values.h"
 #include "methods/builtin/initial_charges.h"
 #include "methods/builtin/sqe_system.h"
 #include "methods/coordination_links.h"
@@ -79,9 +78,7 @@ struct WidthDerivatives {
     const auto& geometry = input.geometry();
     const auto atom_count = input.molecule().atom_count();
     const auto n = static_cast<Eigen::Index>(atom_count);
-    // As in build_system() (sqe.cpp): the pair loop reads widths O(n^2) times.
-    const auto width =
-        methods::detail::atom_parameter_values(input.parameters(), "width", atom_count);
+    const auto width = input.parameters().atom("width");
 
     auto result =
         WidthDerivatives{.pairs = Eigen::MatrixXd::Zero(n, n), .sources = Eigen::VectorXd::Zero(n)};

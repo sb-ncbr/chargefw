@@ -1,5 +1,4 @@
 #include "methods/builtin/sqe.h"
-#include "methods/atom_parameter_values.h"
 #include "methods/builtin/prerequisite_helpers.h"
 #include "methods/builtin/sqe_system.h"
 #include "methods/coordination_links.h"
@@ -96,19 +95,13 @@ namespace {
 
     const auto electronegativity = parameters.atom("electronegativity");
     const auto hardness = parameters.atom("hardness");
-    // The pair loop below reads widths O(n^2) times; resolve them once per atom.
-    const auto width = methods::detail::atom_parameter_values(parameters, "width", atom_count);
+    const auto width = parameters.atom("width");
 
     // The links charge moves along: the bonds, then the coordination bonds the parameter set has
     // entries for, each with its kappa.
-    const auto bond_kappa = parameters.bond("kappa");
     const auto coordination =
         methods::detail::matched_coordination_bonds(molecule, parameters.classification());
-    auto kappa = std::vector<double>{};
-    kappa.reserve(molecule.bond_count() + coordination.size());
-    for (std::size_t bond_index = 0; bond_index < molecule.bond_count(); ++bond_index) {
-        kappa.push_back(bond_kappa[bond_index]);
-    }
+    auto kappa = parameters.bond("kappa");
     for (const auto value :
          methods::detail::matched_coordination_values(molecule, parameters, "kappa")) {
         kappa.push_back(value);

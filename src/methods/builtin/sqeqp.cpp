@@ -1,5 +1,4 @@
 #include "methods/builtin/sqeqp.h"
-#include "methods/atom_parameter_values.h"
 
 #include "methods/builtin/sqe.h"
 #include "methods/builtin/sqe_system.h"
@@ -28,8 +27,7 @@ auto sqe_core::parameterized_initial_charges(const CalculationInput& input)
         return {.values = {references.begin(), references.end()}, .from_q0 = false};
     }
 
-    auto initial_charges =
-        methods::detail::atom_parameter_values(input.parameters(), "q0", atom_count);
+    auto initial_charges = input.parameters().atom("q0");
     // Charge moves along the matched coordination bonds too, so they join bonded parts.
     const auto coordination =
         methods::detail::matched_coordination_bonds(molecule, input.parameters().classification());

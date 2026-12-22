@@ -167,13 +167,9 @@ auto prepare_reduced_charge_context(
                 "parameterized reduced charge policy requires classified parameters"};
         }
         const parameters::ParameterView parameters{*selected.parameter_set, *source_classification};
-        const auto q0 = parameters.atom("q0");
-        for (std::size_t atom_index = 0; atom_index < molecule.atom_count(); ++atom_index) {
-            context.reference_charges[atom_index] = q0[atom_index];
-        }
         context.reference_charges = methods::detail::component_normalized_charges(
-            molecule, source.topology(), std::move(context.reference_charges),
-            core::total_formal_charge(molecule), matched_links);
+            molecule, source.topology(), parameters.atom("q0"), core::total_formal_charge(molecule),
+            matched_links);
         // Finite values can overflow in their sums; that fails the whole target, before any
         // fragment. A fragment checks its own sum.
         if (!std::ranges::all_of(context.reference_charges,

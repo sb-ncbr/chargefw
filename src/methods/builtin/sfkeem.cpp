@@ -1,5 +1,4 @@
 #include "methods/builtin/sfkeem.h"
-#include "methods/atom_parameter_values.h"
 #include "methods/builtin/charge_constraint.h"
 
 #include <chargefw/core/molecule.h>
@@ -43,8 +42,7 @@ auto SFKEEMMethod::calculate(const CalculationInput& input) const -> charges::At
     }
 
     const auto a = parameters.atom("A");
-    // The pair loop below reads B O(n^2) times; resolve it once per atom.
-    const auto b_parameter = methods::detail::atom_parameter_values(parameters, "B", atom_count);
+    const auto b_parameter = parameters.atom("B");
     // Checked for every atom, also one without a pair, where B enters only the diagonal.
     if (std::ranges::any_of(b_parameter, [](const double value) { return value <= 0.0; })) {
         throw MethodFailure{FailureKind::invalid_parameter_value,

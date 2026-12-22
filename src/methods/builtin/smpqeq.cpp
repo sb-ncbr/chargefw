@@ -1,5 +1,4 @@
 #include "methods/builtin/smpqeq.h"
-#include "methods/atom_parameter_values.h"
 #include "methods/builtin/charge_constraint.h"
 #include "methods/method_call.h"
 
@@ -50,8 +49,7 @@ auto SMPQEqMethod::calculate(const CalculationInput& input) const -> charges::At
     }
 
     const auto first = parameters.atom("first");
-    // The pair loop below reads second O(n^2) times; resolve it once per atom.
-    const auto second = methods::detail::atom_parameter_values(parameters, "second", atom_count);
+    const auto second = parameters.atom("second");
     // Checked for every atom, also one without a pair, where it enters only the diagonal.
     if (std::ranges::any_of(second, [](const double value) { return value <= 0.0; })) {
         throw MethodFailure{FailureKind::invalid_parameter_value,
