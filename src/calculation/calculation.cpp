@@ -2,14 +2,10 @@
 
 #include "calculation/assessment_state.h"
 #include "calculation/calculation_cancelled.h"
-#include "calculation/calculation_request.h"
 #include "calculation/charge_checks.h"
-#include "calculation/cover_execution.h"
-#include "calculation/cutoff_execution.h"
 #include "calculation/fixed_ion_partition.h"
-#include "calculation/full_execution.h"
 #include "calculation/input_checks.h"
-#include "calculation/observer_notifications.h"
+#include "calculation/target_execution.h"
 #include "methods/applicable_method_execution.h"
 #include "methods/method_applicability.h"
 
@@ -29,37 +25,6 @@
 namespace chargefw::calculation {
 
 namespace {
-
-class ComputationFinishedEmitter {
-  public:
-    ComputationFinishedEmitter(const CalculationObserver& observer, const ExecutionMode mode,
-                               const std::string_view method_id,
-                               const std::chrono::steady_clock::time_point started) noexcept
-        : observer_{observer}, mode_{mode}, method_id_{method_id}, started_{started} {}
-
-    ComputationFinishedEmitter(const ComputationFinishedEmitter&) = delete;
-    auto operator=(const ComputationFinishedEmitter&) -> ComputationFinishedEmitter& = delete;
-    ComputationFinishedEmitter(ComputationFinishedEmitter&&) = delete;
-    auto operator=(ComputationFinishedEmitter&&) -> ComputationFinishedEmitter& = delete;
-
-    ~ComputationFinishedEmitter() noexcept {
-        detail::report_progress(observer_, CalculationProgress{
-                                               .phase = CalculationPhase::computation_finished,
-                                               .mode = mode_,
-                                               .method_id = method_id_,
-                                               .elapsed_seconds =
-                                                   std::chrono::duration<double>{
-                                                       std::chrono::steady_clock::now() - started_}
-                                                       .count(),
-                                           });
-    }
-
-  private:
-    const CalculationObserver& observer_;
-    ExecutionMode mode_;
-    std::string_view method_id_;
-    std::chrono::steady_clock::time_point started_;
-};
 
 // One record per coordination bond of the input molecules, for a method that supports
 // coordination bonds and a parameter set with entries for them.
@@ -103,41 +68,6 @@ make_coordination_records(const core::MoleculeCollection& molecules,
         }
     }
     return records;
-}
-
-[[nodiscard]] auto calculate_request(const CalculationRequest& request,
-                                     const detail::FixedIonPartition& fixed_ions)
-    -> CalculationResult {
-    if (request.selected.method == nullptr) {
-        throw std::invalid_argument{"calculation request has no selected method"};
-    }
-
-    const auto computation_started = std::chrono::steady_clock::now();
-    const auto computation_finished =
-        ComputationFinishedEmitter{request.observer, request.execution_policy.mode(),
-                                   request.selected.method->id(), computation_started};
-    detail::report_progress(request.observer, CalculationProgress{
-                                                  .phase = CalculationPhase::computation_started,
-                                                  .mode = request.execution_policy.mode(),
-                                                  .method_id = request.selected.method->id(),
-                                              });
-
-    switch (request.execution_policy.mode()) {
-    case ExecutionMode::full:
-        return CalculationResult{
-            .charges = calculate_full_charges(request.selected, request.molecules,
-                                              request.max_threads, request.observer, fixed_ions)};
-    case ExecutionMode::cutoff:
-        return CalculationResult{.charges = calculate_cutoff_charges(
-                                     request.selected, request.molecules, request.execution_policy,
-                                     request.max_threads, request.observer, fixed_ions)};
-    case ExecutionMode::cover:
-        return CalculationResult{.charges = calculate_cover_charges(
-                                     request.selected, request.molecules, request.execution_policy,
-                                     request.max_threads, request.observer, fixed_ions)};
-    }
-
-    throw std::invalid_argument{"unknown execution policy"};
 }
 
 // Close atoms matter only to a method using coordinates. A cancelled calculation reports only the
@@ -198,10 +128,6 @@ auto to_string(const CoordinationBondUse value) -> std::string_view {
     throw std::invalid_argument{"unknown coordination bond use"};
 }
 
-auto calculate(const CalculationRequest& request) -> CalculationResult {
-    return calculate_request(request, {});
-}
-
 auto ExecutionPlan::with_values(const parameters::ParameterSet* candidate) const
     -> std::optional<methods::ApplicableMethod> {
     if (candidate == nullptr) {
@@ -251,13 +177,8 @@ auto ExecutionPlan::execute(const parameters::ParameterSet* candidate,
     auto failure = std::optional<CalculationFailure>{};
 
     try {
-        auto result = calculate_request(CalculationRequest{.molecules = state.prepared_molecules,
-                                                           .selected = selected,
-                                                           .execution_policy = policy_,
-                                                           .max_threads = max_threads,
-                                                           .observer = observer},
-                                        state.fixed_ions);
-        calculated_charges = state.fixed_ions.with_ions(std::move(result.charges));
+        calculated_charges = state.fixed_ions.with_ions(detail::calculate_targets(
+            selected, state.prepared_molecules, state.fixed_ions, policy_, max_threads, observer));
     } catch (const CalculationCancelled&) {
         status = ExecutionStatus::cancelled;
     } catch (const CalculationFailed& error) {

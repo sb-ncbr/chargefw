@@ -20,7 +20,7 @@
 
 namespace chargefw::calculation::detail {
 
-// Builds the input of one full-execution target, a molecule or one of its conformers, and calls
+// Builds the input of one target, a molecule or one of its conformers, and calls
 // `operation(input)` while the objects the input borrows are alive: the conformer geometry and the
 // parameter view of the checked `classification`. Shared by calculation and derivatives.
 template <typename Operation>

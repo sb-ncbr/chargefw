@@ -1,4 +1,4 @@
-#include "calculation/calculation_request.h"
+#include "calculation/target_execution.h"
 #include "methods/method_applicability.h"
 #include "support/test_methods.h"
 #include "support/test_molecules.h"
@@ -146,8 +146,7 @@ TEST_CASE("method calculation dispatches parameterized and geometry-dependent ta
         .method_options = methods::make_default_options(dummy->option_schema()),
         .classifications = {}};
 
-    const auto dummy_charges =
-        calculation::calculate({.molecules = prepared, .selected = dummy_candidate}).charges;
+    const auto dummy_charges = calculation::detail::calculate_targets(dummy_candidate, prepared);
 
     CHECK(dummy_charges.method_id() == std::string_view{"dummy"});
     CHECK(!dummy_charges.parameter_set_id().has_value());
@@ -168,8 +167,7 @@ TEST_CASE("method calculation dispatches parameterized and geometry-dependent ta
         make_parameterized_candidate(parameterized_method, parameter_set);
 
     const auto parameterized_charges =
-        calculation::calculate({.molecules = prepared, .selected = parameterized_candidate})
-            .charges;
+        calculation::detail::calculate_targets(parameterized_candidate, prepared);
 
     CHECK(parameterized_charges.method_id() == std::string_view{"atom-parameter-test"});
     REQUIRE(parameterized_charges.parameter_set_id().has_value());
@@ -194,7 +192,7 @@ TEST_CASE("method calculation dispatches parameterized and geometry-dependent ta
                                                 .parameter_set = nullptr,
                                                 .method_options = {},
                                                 .classifications = {}};
-        static_cast<void>(calculation::calculate({.molecules = prepared, .selected = invalid}));
+        static_cast<void>(calculation::detail::calculate_targets(invalid, prepared));
     };
     CHECK_THROWS_AS(null_method_call(), std::invalid_argument);
 
@@ -203,7 +201,7 @@ TEST_CASE("method calculation dispatches parameterized and geometry-dependent ta
                                                 .parameter_set = &parameter_set,
                                                 .method_options = {},
                                                 .classifications = {}};
-        static_cast<void>(calculation::calculate({.molecules = prepared, .selected = invalid}));
+        static_cast<void>(calculation::detail::calculate_targets(invalid, prepared));
     };
     CHECK_THROWS_AS(missing_classification_call(), std::invalid_argument);
 
@@ -213,7 +211,7 @@ TEST_CASE("method calculation dispatches parameterized and geometry-dependent ta
                                                 .parameter_set = nullptr,
                                                 .method_options = {},
                                                 .classifications = {}};
-        static_cast<void>(calculation::calculate({.molecules = prepared, .selected = invalid}));
+        static_cast<void>(calculation::detail::calculate_targets(invalid, prepared));
     };
     // A method that breaks its contract, or a classification that does not fit the parameter set,
     // is an error in ChargeFW, not a failure of the calculation.
@@ -229,7 +227,7 @@ TEST_CASE("method calculation dispatches parameterized and geometry-dependent ta
                     parameters::AtomParameterClassification{std::vector<std::size_t>{999, 0, 0}}},
                 parameters::ParameterClassification{
                     parameters::AtomParameterClassification{std::vector<std::size_t>{2, 3}}}}};
-        static_cast<void>(calculation::calculate({.molecules = prepared, .selected = invalid}));
+        static_cast<void>(calculation::detail::calculate_targets(invalid, prepared));
     };
     CHECK_THROWS_AS(invalid_classification_call(), std::logic_error);
 
@@ -246,10 +244,8 @@ TEST_CASE("method calculation dispatches parameterized and geometry-dependent ta
                                                        .method_options = {},
                                                        .classifications = {}};
 
-    const auto geometry_charges =
-        calculation::calculate(
-            {.molecules = prepared_two_conformer_collection, .selected = geometry_candidate})
-            .charges;
+    const auto geometry_charges = calculation::detail::calculate_targets(
+        geometry_candidate, prepared_two_conformer_collection);
 
     CHECK(geometry_charges.method_id() == std::string_view{"geometry-test"});
     CHECK(!geometry_charges.parameter_set_id().has_value());

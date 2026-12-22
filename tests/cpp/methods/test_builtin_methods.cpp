@@ -1,4 +1,4 @@
-#include "calculation/calculation_request.h"
+#include "calculation/target_execution.h"
 #include "methods/find_applicable_methods.h"
 #include "methods/method_applicability.h"
 #include "support/test_calculation.h"
@@ -208,19 +208,18 @@ TEST_CASE("every built-in completes its declared full workflow", "[methods][buil
         REQUIRE_FALSE(applicability.applicable.empty());
         const auto& selected = applicability.applicable.front();
 
-        const auto result =
-            chargefw::calculation::calculate({.molecules = prepared, .selected = selected});
-        CHECK(result.charges.method_id() == method->id());
-        CHECK(result.charges.parameter_set_id().has_value() == method->requires_parameters());
-        CHECK(result.charges.size() ==
+        const auto result = chargefw::calculation::detail::calculate_targets(selected, prepared);
+        CHECK(result.method_id() == method->id());
+        CHECK(result.parameter_set_id().has_value() == method->requires_parameters());
+        CHECK(result.size() ==
               (method->requirements().coordinates ? molecule.conformer_count() : 1));
         if (method->requirements().coordinates) {
-            REQUIRE(result.charges.size() == 2);
-            CHECK(std::abs(result.charges.assignment(0).charges[0] -
-                           result.charges.assignment(1).charges[0]) > 1.0e-4);
+            REQUIRE(result.size() == 2);
+            CHECK(std::abs(result.assignment(0).charges[0] - result.assignment(1).charges[0]) >
+                  1.0e-4);
         }
 
-        for (const auto& assignment : result.charges.assignments()) {
+        for (const auto& assignment : result.assignments()) {
             CHECK(assignment.target.molecule_index == 0);
             CHECK(assignment.charges.size() == molecule.atom_count());
             for (const auto charge : assignment.charges.values()) {
@@ -241,16 +240,15 @@ TEST_CASE("every built-in completes its declared full workflow", "[methods][buil
             REQUIRE_FALSE(graph_applicability.applicable.empty());
             const auto& graph_selected = graph_applicability.applicable.front();
 
-            const auto graph_result = chargefw::calculation::calculate(
-                {.molecules = graph_prepared, .selected = graph_selected});
-            REQUIRE(graph_result.charges.size() == 1);
-            chargefw::test::assert_same_charges(graph_result.charges.assignment(0).charges,
-                                                result.charges.assignment(0).charges, 1.0e-10);
+            const auto graph_result =
+                chargefw::calculation::detail::calculate_targets(graph_selected, graph_prepared);
+            REQUIRE(graph_result.size() == 1);
+            chargefw::test::assert_same_charges(graph_result.assignment(0).charges,
+                                                result.assignment(0).charges, 1.0e-10);
         }
 
         if (method->id() != "formal" && method->id() != "dummy") {
-            chargefw::test::assert_neutral_water_charges(result.charges.assignment(0).charges,
-                                                         1.0e-10);
+            chargefw::test::assert_neutral_water_charges(result.assignment(0).charges, 1.0e-10);
         }
 
         const std::vector<parameters::ParameterSet> selected_parameter_sets =
@@ -258,7 +256,7 @@ TEST_CASE("every built-in completes its declared full workflow", "[methods][buil
                 ? std::vector<parameters::ParameterSet>{}
                 : std::vector<parameters::ParameterSet>{*selected.parameter_set};
         chargefw::test::assert_water_charges_labeling_invariant(
-            method->id(), result.charges.assignment(0).charges, selected_parameter_sets);
+            method->id(), result.assignment(0).charges, selected_parameter_sets);
     }
 }
 
@@ -383,9 +381,9 @@ TEST_CASE("built-in iteration options reach the charge calculation", "[methods][
                                                   .parameter_sets = parameter_sets,
                                                   .method_options = std::move(method_options)});
             REQUIRE_FALSE(applicability.applicable.empty());
-            return chargefw::calculation::calculate(
-                       {.molecules = prepared, .selected = applicability.applicable.front()})
-                .charges.assignment(0)
+            return chargefw::calculation::detail::calculate_targets(
+                       applicability.applicable.front(), prepared)
+                .assignment(0)
                 .charges;
         };
 
@@ -422,11 +420,10 @@ TEST_CASE("PEOE methods initialize from formal charges when requested",
 
         CHECK(ammonium_applicability.rejected.empty());
         REQUIRE(ammonium_applicability.applicable.size() == 1);
-        const auto ammonium_result = chargefw::calculation::calculate(
-            {.molecules = prepared_ammonium,
-             .selected = ammonium_applicability.applicable.front()});
-        REQUIRE(ammonium_result.charges.size() == 1);
-        CHECK(std::abs(ammonium_result.charges.assignment(0).charges.total() - 1.0) < 1.0e-10);
+        const auto ammonium_result = chargefw::calculation::detail::calculate_targets(
+            ammonium_applicability.applicable.front(), prepared_ammonium);
+        REQUIRE(ammonium_result.size() == 1);
+        CHECK(std::abs(ammonium_result.assignment(0).charges.total() - 1.0) < 1.0e-10);
 
         const auto neutral_pair = make_formally_charged_neutral_pair();
         const auto pair_collection =
@@ -442,12 +439,12 @@ TEST_CASE("PEOE methods initialize from formal charges when requested",
 
         REQUIRE(zero_applicability.applicable.size() == 1);
         REQUIRE(formal_applicability.applicable.size() == 1);
-        const auto zero_result = chargefw::calculation::calculate(
-            {.molecules = prepared_pair, .selected = zero_applicability.applicable.front()});
-        const auto formal_result = chargefw::calculation::calculate(
-            {.molecules = prepared_pair, .selected = formal_applicability.applicable.front()});
-        const auto& zero_charges = zero_result.charges.assignment(0).charges;
-        const auto& formal_charges = formal_result.charges.assignment(0).charges;
+        const auto zero_result = chargefw::calculation::detail::calculate_targets(
+            zero_applicability.applicable.front(), prepared_pair);
+        const auto formal_result = chargefw::calculation::detail::calculate_targets(
+            formal_applicability.applicable.front(), prepared_pair);
+        const auto& zero_charges = zero_result.assignment(0).charges;
+        const auto& formal_charges = formal_result.assignment(0).charges;
 
         CHECK(std::abs(zero_charges.total()) < 1.0e-10);
         CHECK(std::abs(formal_charges.total()) < 1.0e-10);

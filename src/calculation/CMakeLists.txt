@@ -5,30 +5,23 @@ target_sources(chargefw_objects
         assessment_access.h
         assessment_state.h
         calculation_cancelled.h
-        fragment_failure.h
-        calculation_request.h
         request_error.cpp
         charge_issues.cpp
-        cover_execution.cpp
-        cutoff_execution.cpp
         estimate.cpp
         execution_assessment.cpp
         fixed_ion_partition.cpp
-        full_execution.cpp
         input_issues.cpp
         observer.cpp
         execution_policy.cpp
-        reduced_execution.cpp
+        fragment_calculation.cpp
+        target_execution.cpp
         charge_checks.h
-        cover_execution.h
-        cutoff_execution.h
         execution_assessment.h
         fixed_ion_partition.h
-        full_execution.h
         input_checks.h
         observer_notifications.h
         parallel_for.h
-        reduced_execution.h
+        fragment_calculation.h
         target_execution.h
         thread_count.cpp
         target_input.h

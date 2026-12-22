@@ -1,5 +1,5 @@
 #include "calculation/calculation_cancelled.h"
-#include "calculation/calculation_request.h"
+#include "calculation/target_execution.h"
 #include "methods/method_applicability.h"
 #include "support/test_calculation.h"
 #include "support/test_methods.h"
@@ -630,19 +630,16 @@ TEST_CASE("direct calculation finishes observation after success, failure, and c
                                           const calculation::CalculationObserver& observer,
                                           const std::size_t max_threads = 1) {
             const auto selected = methods::ApplicableMethod{.method = &selected_method};
-            return calculation::calculate({.molecules = prepared,
-                                           .selected = selected,
-                                           .execution_policy = make_direct_policy(mode),
-                                           .max_threads = max_threads,
-                                           .observer = observer});
+            return calculation::detail::calculate_targets(
+                selected, prepared, {}, make_direct_policy(mode), max_threads, observer);
         };
 
         const auto observer = RecordingObserver{};
-        CHECK(calculate_direct(method, observer).charges.size() == 1);
+        CHECK(calculate_direct(method, observer).size() == 1);
         assert_computation_boundary(observer.events(), mode);
 
         const auto failure_observer = RecordingObserver{};
-        // The direct overload throws failures; it keeps their kind while adding the target or
+        // The direct call throws failures; it keeps their kind while adding the target or
         // fragment. The assessment-based overload reports this one as numerical_failure.
         CHECK_THROWS_AS(static_cast<void>(calculate_direct(failing_method, failure_observer)),
                         std::logic_error);

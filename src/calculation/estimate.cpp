@@ -1,5 +1,5 @@
 #include "calculation/assessment_state.h"
-#include "calculation/cover_execution.h"
+#include "calculation/fragment_calculation.h"
 #include "calculation/parallel_for.h"
 #include "calculation/target_execution.h"
 

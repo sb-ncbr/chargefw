@@ -1,5 +1,5 @@
 #include "calculation/fixed_ion_partition.h"
-#include "calculation/full_execution.h"
+#include "calculation/target_execution.h"
 
 #include "support/test_methods.h"
 #include "support/test_parameters.h"
@@ -88,8 +88,8 @@ TEST_CASE("full execution supplies partition budgets and conformer-local sources
     const CapturingMethod method{true};
     const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
 
-    const auto serial = calculation::calculate_full_charges(
-        selected, prepared, 1, calculation::default_calculation_observer(), partition);
+    const auto serial = calculation::detail::calculate_targets(selected, prepared, partition,
+                                                               calculation::ExecutionPolicy{}, 1);
     REQUIRE(serial.size() == 3);
     CHECK(method.target_charges == std::vector<double>{1.0, 1.0, -1.0});
     REQUIRE(method.observed_sources.size() == 3);
@@ -111,9 +111,9 @@ TEST_CASE("full execution rejects unsupported fixed ions",
     const CapturingMethod unsupported{false};
     const methods::ApplicableMethod unsupported_selected{.method = &unsupported,
                                                          .parameter_set = nullptr};
-    CHECK_THROWS_AS(calculation::calculate_full_charges(unsupported_selected, prepared, 1,
-                                                        calculation::default_calculation_observer(),
-                                                        partition),
+    CHECK_THROWS_AS(calculation::detail::calculate_targets(unsupported_selected, prepared,
+                                                           partition,
+                                                           calculation::ExecutionPolicy{}, 1),
                     std::invalid_argument);
 }
 
@@ -124,8 +124,8 @@ TEST_CASE("full execution keeps ordinary no-partition behavior",
     const features::PreparedMoleculeCollection prepared{molecules};
     const CapturingMethod method{false};
     const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
-    const auto result = calculation::calculate_full_charges(
-        selected, prepared, 1, calculation::default_calculation_observer());
+    const auto result = calculation::detail::calculate_targets(selected, prepared, {},
+                                                               calculation::ExecutionPolicy{}, 1);
     REQUIRE(result.size() == 1);
     CHECK(method.target_charges == std::vector<double>{3.0});
     REQUIRE(method.observed_sources.size() == 1);
@@ -173,8 +173,8 @@ TEST_CASE("parameterized full EEM uses partition sources and active budgets",
     const auto second_expected =
         expected_pair(kappa * 0.4 / std::sqrt(17.0), kappa * 0.4 / std::sqrt(5.0));
 
-    const auto serial = calculation::calculate_full_charges(
-        selected, prepared, 1, calculation::default_calculation_observer(), partition);
+    const auto serial = calculation::detail::calculate_targets(selected, prepared, partition,
+                                                               calculation::ExecutionPolicy{}, 1);
     REQUIRE(serial.size() == 3);
     for (std::size_t conformer = 0; conformer < 2; ++conformer) {
         const auto& expected = conformer == 0 ? first_expected : second_expected;
@@ -220,9 +220,10 @@ TEST_CASE("SQE family full-execution fixed Mg response decays with distance",
                 chargefw::parameters::BondParameterClassification{{0}}}}};
         const auto& observer = calculation::default_calculation_observer();
         // The ion-free reference reuses exactly the same prepared active geometry and charge.
-        const auto ion_free = calculation::calculate_full_charges(selected, prepared, 1, observer);
-        const auto full =
-            calculation::calculate_full_charges(selected, prepared, 1, observer, partition);
+        const auto ion_free = calculation::detail::calculate_targets(
+            selected, prepared, {}, calculation::ExecutionPolicy{}, 1, observer);
+        const auto full = calculation::detail::calculate_targets(
+            selected, prepared, partition, calculation::ExecutionPolicy{}, 1, observer);
         REQUIRE(ion_free.size() == distances.size());
         REQUIRE(full.size() == distances.size());
         auto previous_response = 1.0;
