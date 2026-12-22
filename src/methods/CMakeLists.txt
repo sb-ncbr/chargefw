@@ -20,7 +20,6 @@ target_sources(chargefw_objects
         applicable_method_execution.cpp
         calculation_input.cpp
         applicable_method_execution.h
-        reference_charges.h
         PUBLIC
         FILE_SET HEADERS
         BASE_DIRS
