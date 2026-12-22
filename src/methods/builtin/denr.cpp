@@ -5,7 +5,6 @@
 
 #include <chargefw/parameters/models/parameter_view.h>
 
-#include <stdexcept>
 #include <vector>
 
 namespace chargefw::methods::builtin {

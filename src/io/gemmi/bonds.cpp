@@ -7,7 +7,6 @@
 
 #include <chargefw/io/parse_error.h>
 #include <gemmi/chemcomp.hpp>
-#include <gemmi/cif.hpp>
 #include <gemmi/util.hpp>
 
 #include <algorithm>

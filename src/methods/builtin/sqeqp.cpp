@@ -8,7 +8,6 @@
 #include <chargefw/core/molecule.h>
 #include <chargefw/parameters/models/parameter_view.h>
 
-#include <cstddef>
 #include <utility>
 #include <vector>
 

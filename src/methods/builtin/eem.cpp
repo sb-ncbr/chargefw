@@ -13,7 +13,6 @@
 #include <Eigen/Core>
 
 #include <cstddef>
-#include <stdexcept>
 #include <vector>
 
 namespace chargefw::methods::builtin {

@@ -14,7 +14,6 @@
 #include <chargefw/parameterization/parameter_entries.h>
 #include <chargefw/parameterization/parameter_template.h>
 #include <chargefw/parameterization/parameter_vector.h>
-#include <chargefw/parameters/classification/parameter_classifier.h>
 #include <chargefw/parameters/models/parameter_set.h>
 #include <chargefw/parameters/models/parameter_set_metadata.h>
 

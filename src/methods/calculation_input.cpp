@@ -5,7 +5,6 @@
 #include <chargefw/features/prepared_molecule.h>
 #include <chargefw/methods/calculation_input.h>
 #include <chargefw/methods/method_options.h>
-#include <chargefw/parameters/classification/parameter_classification.h>
 
 #include <stdexcept>
 

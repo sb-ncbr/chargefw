@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <numeric>
-#include <stdexcept>
 #include <utility>
 
 namespace chargefw::charges {

@@ -8,7 +8,6 @@
 #include <gemmi/atof.hpp>
 
 #include <charconv>
-#include <stdexcept>
 #include <string>
 #include <utility>
 

@@ -6,7 +6,6 @@
 #include <chargefw/parameters/models/parameter_view.h>
 
 #include <cmath>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 

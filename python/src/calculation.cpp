@@ -12,7 +12,6 @@
 #include <chargefw/calculation/assessment.h>
 #include <chargefw/calculation/calculation.h>
 #include <chargefw/calculation/execution_policy.h>
-#include <chargefw/calculation/input_issues.h>
 #include <chargefw/calculation/observer.h>
 #include <chargefw/calculation/request_error.h>
 #include <chargefw/core/molecule_collection.h>
@@ -32,13 +31,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <utility>

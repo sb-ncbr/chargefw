@@ -8,8 +8,6 @@
 #include "selection.h"
 #include "structure_import.h"
 
-#include <chargefw/core/bond.h>
-
 #include <gemmi/calculate.hpp>
 #include <gemmi/pdb.hpp>
 #include <gemmi/polyheur.hpp>
@@ -22,7 +20,6 @@
 #include <memory>
 #include <optional>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>

@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <format>
 #include <stdexcept>
-#include <string>
 
 namespace chargefw::calculation {
 

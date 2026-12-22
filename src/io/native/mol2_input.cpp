@@ -7,14 +7,12 @@
 #include <chargefw/core/atom.h>
 #include <chargefw/core/bond.h>
 #include <chargefw/core/conformer.h>
-#include <chargefw/core/molecule.h>
 #include <chargefw/core/position.h>
 #include <chargefw/io/parse_error.h>
 
 #include <cstddef>
 #include <optional>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
