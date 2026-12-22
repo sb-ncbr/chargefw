@@ -1171,7 +1171,7 @@ def test_cancelled_fit_returns_the_best_values_as_a_checkpoint() -> None:
         molecules, method="eem", parameter_set=template, execution="full"
     ).default_plan
     assert plan is not None
-    failing = RecordingFitObserver(lambda progress: np.isnan(progress.objective))
+    failing = RecordingFitObserver(lambda progress: bool(np.isnan(progress.objective)))
     stopped = fit(
         FailingEvaluator(plan, threads=1),
         references,

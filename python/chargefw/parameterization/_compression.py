@@ -79,7 +79,7 @@ def determined_step(
     kept = vectors[:, ~dropped]
     # In scaled coordinates y = S⁻¹x the Gram matrix is V Λ Vᵀ; the step there is -V Λ⁻¹ Vᵀ S z on
     # the kept directions, and x = S y.
-    step = kept @ ((kept.T @ (scale * gradient)) / eigenvalues[~dropped])
+    step: NDArray[np.float64] = kept @ ((kept.T @ (scale * gradient)) / eigenvalues[~dropped])
     return -scale * step
 
 

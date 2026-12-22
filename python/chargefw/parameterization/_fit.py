@@ -397,7 +397,8 @@ def fit(
                 charges_jacobian = evaluator.jacobian(values, moving, (lower, upper))
             # The chain rule from values to the internal coordinates the optimizer varies.
             derivative = coordinates.derivative(internal)[chain_index]
-            return weight[:, np.newaxis] * (charges_jacobian @ derivative)
+            internal_jacobian: NDArray[np.float64] = charges_jacobian @ derivative
+            return weight[:, np.newaxis] * internal_jacobian
 
     try:
         solution = least_squares(
