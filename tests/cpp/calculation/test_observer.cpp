@@ -167,10 +167,7 @@ class DirectTestMethod final : public chargefw::test::StubMethod {
     explicit DirectTestMethod(const DirectFailure failure = DirectFailure::none)
         : StubMethod{"direct-test",
                      {.coordinates = true,
-                      .resources = {.supports_cutoff = true,
-                                    .supports_cover = true,
-                                    .reduced_charge_policy =
-                                        methods::ReducedChargePolicy::zero_components}}},
+                      .resources = {.supports_cutoff = true, .supports_cover = true}}},
           failure_{failure} {}
 
     [[nodiscard]] auto calculate(const methods::CalculationInput& input) const

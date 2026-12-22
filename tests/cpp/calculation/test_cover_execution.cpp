@@ -32,10 +32,7 @@ namespace methods = chargefw::methods;
 namespace {
 
 auto cover_requirements() -> methods::MethodRequirements {
-    return {.coordinates = true,
-            .resources = {.supports_cover = true,
-                          .reduced_charge_policy =
-                              methods::ReducedChargePolicy::uniform_target_global}};
+    return {.coordinates = true, .resources = {.supports_cover = true}};
 }
 
 class FragmentSizeMethod final : public chargefw::test::StubMethod {

@@ -36,7 +36,6 @@ class EQeqMethod final : public Method {
         requirements.resources.memory = ComplexityTerm::atoms_squared;
         requirements.resources.supports_cutoff = true;
         requirements.resources.supports_cover = true;
-        requirements.resources.reduced_charge_policy = ReducedChargePolicy::uniform_target_global;
         return requirements;
     }
 

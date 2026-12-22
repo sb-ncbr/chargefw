@@ -4,7 +4,6 @@
 #include "features/topology_helpers.h"
 #include "methods/coordination_links.h"
 #include "methods/method_call.h"
-#include "methods/reference_charges.h"
 
 #include <chargefw/core/molecule.h>
 #include <chargefw/features/conformer_features.h>
@@ -105,46 +104,34 @@ auto whole_molecule_charges(const methods::Method& method, const methods::Calcul
     if (atom_count == 0) {
         return {};
     }
-    const auto requirements = method.requirements();
-    // The bonded parts are those of full execution: joined by the bonds and by the coordination
-    // bonds that the parameter set matched.
-    const auto links =
-        requirements.requires_parameters() && requirements.supports_coordination_bonds
-            ? methods::detail::matched_coordination_bonds(molecule,
-                                                          input.parameters().classification())
-            : std::vector<core::CoordinationBond>{};
     auto result = WholeMoleculeCharges{};
-    switch (requirements.resources.reduced_charge_policy) {
-    case methods::ReducedChargePolicy::uniform_target_global:
+    auto references = method.reference_charges(input);
+    if (!references.has_value()) {
         result.references.assign(atom_count,
                                  input.target_charge() / static_cast<double>(atom_count));
         result.groups.emplace_back(atom_count);
         std::iota(result.groups.front().begin(), result.groups.front().end(), std::size_t{0});
         return result;
-    case methods::ReducedChargePolicy::zero_components:
-        result.references.assign(atom_count, 0.0);
-        break;
-    case methods::ReducedChargePolicy::formal_charge_components:
-        result.references.reserve(atom_count);
-        for (std::size_t atom = 0; atom < atom_count; ++atom) {
-            result.references.push_back(molecule.atom(atom).formal_charge());
-        }
-        break;
-    case methods::ReducedChargePolicy::parameterized_charge_components:
-        result.references = methods::detail::component_normalized_charges(
-            molecule, input.topology(), input.parameters().atom("q0"), input.target_charge(),
-            links);
-        // Finite values can overflow in their sums; that fails the whole molecule, before any
-        // fragment. A fragment checks its own sum.
-        if (!std::ranges::all_of(result.references,
-                                 [](const double q) { return std::isfinite(q); })) {
-            throw methods::detail::non_finite_charges_failure();
-        }
-        break;
-    case methods::ReducedChargePolicy::unsupported:
-        throw std::logic_error{"method '" + std::string{method.id()} +
-                               "' has no reference charges for fragments"};
     }
+    if (references->size() != atom_count) {
+        throw std::logic_error{"method '" + std::string{method.id()} + "' gave " +
+                               std::to_string(references->size()) + " reference charges for " +
+                               std::to_string(atom_count) + " atoms"};
+    }
+    // Finite values can overflow in their sums; that fails the whole molecule, before any
+    // fragment. A fragment checks its own sum.
+    if (!std::ranges::all_of(*references, [](const double q) { return std::isfinite(q); })) {
+        throw methods::detail::non_finite_charges_failure();
+    }
+    result.references = std::move(*references);
+    // The bonded parts are those of full execution: joined by the bonds and by the coordination
+    // bonds that the parameter set matched.
+    const auto requirements = method.requirements();
+    const auto links =
+        requirements.requires_parameters() && requirements.supports_coordination_bonds
+            ? methods::detail::matched_coordination_bonds(molecule,
+                                                          input.parameters().classification())
+            : std::vector<core::CoordinationBond>{};
     result.groups = features::connected_components(input.topology(), links);
     return result;
 }

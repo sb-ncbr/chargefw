@@ -371,6 +371,25 @@ The application-facing charge result owns those ordered imported records togethe
 execution result. The writers consume that boundary directly, keeping source correspondence out of the
 scientific calculation engine without requiring parallel caller-supplied structures or contexts.
 
+**One executor runs every execution mode.** `calculate_targets()`
+(`src/calculation/target_execution.h`) goes over the molecules and conformers and handles threads,
+progress, cancellation, fixed ions, and failures. In full execution it calls the method on the whole
+molecule. In cutoff and cover it calls `calculate_by_fragments()`
+(`src/calculation/fragment_calculation.h`) instead, which takes the same input as the method and
+approximates its charges.
+
+The executor handles fixed ions around that call. `FixedIonPartition`
+(`src/calculation/fixed_ion_partition.h`) holds the molecules without their fixed ions and translates
+atom indices back to the supplied molecules; the method gets the ions as point charges in its input.
+Without fixed ions the partition is empty and leaves molecules and indices unchanged, so the
+translation needs no separate case.
+
+A method that supports cutoff and cover sets `supports_cutoff` and `supports_cover`. If it moves
+charge only along bonds, it also overrides `Method::reference_charges()`; the comment there says what
+its `calculate()` must do with them. A mistake here gives wrong charges without an error. The tests
+of the SQE methods in `tests/cpp/calculation/test_reduced_execution.cpp` find such mistakes, so add
+the new method to them.
+
 **Dense linear algebra is compiled in one place.** An Eigen decomposition or product of two
 dynamic-size matrices compiles Eigen's blocked LU, Cholesky, and matrix-product kernels into the
 file that uses it: about 2 GiB of compiler memory and 10 s in a debug build, and about 5 GiB with

@@ -261,6 +261,11 @@ auto SQEMethod::calculate(const CalculationInput& input) const -> charges::Atomi
     return sqe_core::solve(input).charges;
 }
 
+auto SQEMethod::reference_charges(const CalculationInput& input) const
+    -> std::optional<std::vector<double>> {
+    return std::vector<double>(input.molecule().atom_count(), 0.0);
+}
+
 auto SQEMethod::estimate(const TargetSize& target, const MethodOptions& /*options*/) const
     -> ResourceEstimate {
     return sqe_core::estimate(target, false);

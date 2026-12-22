@@ -40,6 +40,11 @@ auto SQEqpMethod::calculate(const CalculationInput& input) const -> charges::Ato
     return sqe_core::solve(input, sqe_core::parameterized_initial_charges(input).values).charges;
 }
 
+auto SQEqpMethod::reference_charges(const CalculationInput& input) const
+    -> std::optional<std::vector<double>> {
+    return sqe_core::parameterized_initial_charges(input).values;
+}
+
 auto SQEqpMethod::estimate(const TargetSize& target, const MethodOptions& /*options*/) const
     -> ResourceEstimate {
     return sqe_core::estimate(target, true);

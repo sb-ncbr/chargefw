@@ -44,10 +44,7 @@ class ProbeMethod final : public chargefw::test::StubMethod {
     ProbeMethod()
         : StubMethod{"probe",
                      {.coordinates = true,
-                      .resources = {.supports_cutoff = true,
-                                    .supports_cover = true,
-                                    .reduced_charge_policy =
-                                        methods::ReducedChargePolicy::uniform_target_global}}} {}
+                      .resources = {.supports_cutoff = true, .supports_cover = true}}} {}
 
     [[nodiscard]] auto calculate(const methods::CalculationInput& input) const
         -> charges::AtomicCharges override {

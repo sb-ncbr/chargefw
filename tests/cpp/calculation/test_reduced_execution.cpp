@@ -65,10 +65,7 @@ class FailingFixedIonsFragmentMethod final : public chargefw::test::StubMethod {
     FailingFixedIonsFragmentMethod()
         : StubMethod{"failing-fixed-ions-fragment",
                      {.coordinates = true,
-                      .resources = {.supports_cutoff = true,
-                                    .supports_cover = true,
-                                    .reduced_charge_policy =
-                                        methods::ReducedChargePolicy::uniform_target_global},
+                      .resources = {.supports_cutoff = true, .supports_cover = true},
                       .supports_fixed_point_sources = true}} {}
 
     [[nodiscard]] auto calculate(const methods::CalculationInput&) const
@@ -78,6 +75,20 @@ class FailingFixedIonsFragmentMethod final : public chargefw::test::StubMethod {
 
     std::exception_ptr failure =
         std::make_exception_ptr(std::runtime_error{"deliberate fragment failure"});
+};
+
+// Gives one reference charge, whatever the number of atoms.
+class OneReferenceChargeMethod final : public chargefw::test::StubMethod {
+  public:
+    OneReferenceChargeMethod()
+        : StubMethod{"one-reference-charge",
+                     {.coordinates = true,
+                      .resources = {.supports_cutoff = true, .supports_cover = true}}} {}
+
+    [[nodiscard]] auto reference_charges(const methods::CalculationInput&) const
+        -> std::optional<std::vector<double>> override {
+        return std::vector{0.0};
+    }
 };
 
 auto make_eqeqc_parameters() -> parameters::ParameterSet {
@@ -270,11 +281,7 @@ TEST_CASE("direct reduced execution validates inputs and distributes a uniform t
           "[calculation][reduced-execution]") {
     const chargefw::test::StubMethod zero_method{
         "zero-fragment",
-        {.coordinates = true,
-         .resources = {.supports_cutoff = true,
-                       .supports_cover = true,
-                       .reduced_charge_policy =
-                           methods::ReducedChargePolicy::uniform_target_global}}};
+        {.coordinates = true, .resources = {.supports_cutoff = true, .supports_cover = true}}};
     const auto charged_molecule = core::Molecule{
         std::vector{core::Atom{1, 1}, core::Atom{1, 0}},
         {},
@@ -323,6 +330,22 @@ TEST_CASE("direct reduced execution validates inputs and distributes a uniform t
         calculation::ExecutionPolicy{calculation::ExecutionMode::cover, 8.0});
     CHECK(cover.assignment(0).charges[0] == 0.5);
     CHECK(cover.assignment(0).charges[1] == 0.5);
+}
+
+TEST_CASE("reduced execution refuses a wrong number of reference charges",
+          "[calculation][reduced-execution]") {
+    const OneReferenceChargeMethod method;
+    const core::MoleculeCollection collection{std::vector{chargefw::test::make_water()}};
+    const features::PreparedMoleculeCollection prepared{collection};
+    const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
+    for (const auto mode :
+         {calculation::ExecutionMode::cutoff, calculation::ExecutionMode::cover}) {
+        CAPTURE(calculation::to_string(mode));
+        CHECK_THROWS_MATCHES(calculation::detail::calculate_targets(
+                                 selected, prepared, {}, calculation::ExecutionPolicy{mode, 8.0}),
+                             std::logic_error,
+                             snitch::matchers::with_what_contains{"reference charges"});
+    }
 }
 
 TEST_CASE("automatic execution selects reduced modes from resource thresholds",
@@ -378,9 +401,10 @@ TEST_CASE("automatic execution selects reduced modes from resource thresholds",
     CHECK(explicit_cutoff_above_cover_threshold.effective->warnings.size() == 1);
 }
 
-TEST_CASE("whole-molecule reduced execution matches full execution for each charge policy",
-          "[calculation][reduced-execution]") {
-    struct PolicyCase {
+TEST_CASE(
+    "whole-molecule reduced execution matches full execution for each kind of reference charges",
+    "[calculation][reduced-execution]") {
+    struct MethodCase {
         std::string_view method_id;
         parameters::ParameterSet parameter_set;
         core::Molecule molecule;
@@ -392,8 +416,7 @@ TEST_CASE("whole-molecule reduced execution matches full execution for each char
         chargefw::test::SqeHoValues{.hydrogen_q0 = 0.25, .oxygen_q0 = -0.5};
     const auto point_reference_charges = chargefw::test::SqeHoValues{
         .hydrogen_width = 0.0, .oxygen_width = 0.0, .hydrogen_q0 = 0.25, .oxygen_q0 = -0.5};
-    // EEM, SQE, SQE+q0, and SQE+qp cover the four reduced-charge policies.
-    const auto cases = std::vector<PolicyCase>{
+    const auto cases = std::vector<MethodCase>{
         {"eem", chargefw::test::make_eem_parameters(), water},
         {"sqe", chargefw::test::make_sqe_ho_parameters("sqe"), water},
         {"sqe", chargefw::test::make_sqe_ho_parameters("sqe", point_charges), water},

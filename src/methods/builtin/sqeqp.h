@@ -2,7 +2,9 @@
 
 #include <chargefw/methods/method.h>
 
+#include <optional>
 #include <span>
+#include <vector>
 
 namespace chargefw::methods::builtin {
 
@@ -31,8 +33,6 @@ class SQEqpMethod final : public Method {
         requirements.resources.memory = ComplexityTerm::atoms_squared_plus_bonds_squared;
         requirements.resources.supports_cutoff = true;
         requirements.resources.supports_cover = true;
-        requirements.resources.reduced_charge_policy =
-            ReducedChargePolicy::parameterized_charge_components;
         requirements.supports_fixed_point_sources = true;
         requirements.supports_coordination_bonds = true;
         return requirements;
@@ -45,6 +45,9 @@ class SQEqpMethod final : public Method {
 
     [[nodiscard]] auto calculate(const CalculationInput& input) const
         -> charges::AtomicCharges override;
+
+    [[nodiscard]] auto reference_charges(const CalculationInput& input) const
+        -> std::optional<std::vector<double>> override;
 
     [[nodiscard]] auto estimate(const TargetSize& target, const MethodOptions& options) const
         -> ResourceEstimate override;

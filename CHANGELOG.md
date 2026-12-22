@@ -58,6 +58,11 @@
   parameter name missing from a matched entry now throws at this call; before, it threw when the
   value was read. Store the vector before indexing it: `view.atom("B")[i]` builds the whole vector
   each time, and a reference to such an element dangles.
+- **Breaking change:** `ReducedChargePolicy` and `ResourceRequirements::reduced_charge_policy` are
+  removed. Call `Method::reference_charges(input)` instead: it returns the reference charge of each
+  atom when cutoff and cover keep the total of every bonded part, and `std::nullopt` when they keep
+  only the total of the whole molecule. `supports_cutoff` and `supports_cover` still say whether a
+  method can run them, and the calculated charges are the same as before.
 
 ## 3.0.0
 
