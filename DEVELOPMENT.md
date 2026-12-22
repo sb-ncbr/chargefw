@@ -120,15 +120,14 @@ cmake --preset clang-tidy
 cmake --build build/clang-tidy
 ```
 
-The sanitizer presets build and test in the same way, but their compiles need more memory: on 16
-cores, a clean `clang-ubsan` build peaks at about 15 GiB and a `clang-asan` build at about 7.5 GiB.
-Most of it comes from the three files in `src/methods/linear_algebra/`, which need 4.0 to 5.7 GiB
-each with UBSan, so fewer jobs lower the peak only below three; with one job a UBSan build needs
-about 6 GiB:
+The sanitizer presets build and test in the same way, but their compiles need more memory. Most of it
+goes to one file, `src/methods/linear_algebra/dense_linear_algebra.cpp`, which needs about 6.5 GiB
+with UBSan and 3.5 GiB with ASan; every other file needs less than 0.7 GiB. With 4 jobs, a clean
+`clang-ubsan` build peaks at about 7 GiB and a `clang-asan` build at about 4.5 GiB:
 
 ```bash
 cmake --preset clang-ubsan
-cmake --build build/clang-ubsan --parallel 1
+cmake --build build/clang-ubsan --parallel 4
 ctest --test-dir build/clang-ubsan --output-on-failure -E '^cpptest$'
 ```
 
@@ -395,7 +394,7 @@ dynamic-size matrices compiles Eigen's blocked LU, Cholesky, and matrix-product 
 file that uses it: about 2 GiB of compiler memory and 10 s in a debug build, and about 5 GiB with
 UBSan. Methods and the fitting code therefore assemble their matrices with Eigen in their own files
 and factorize, solve, and multiply them through `src/methods/linear_algebra/`
-(`chargefw::methods::linear_algebra`), which compiles those kernels once per operation. Add a helper
+(`chargefw::methods::linear_algebra`), which compiles those kernels once, in one file. Add a helper
 there instead of calling a decomposition or a large matrix product in a method. The total-charge
 constraint that the equalization methods add to their systems is chemistry and stays in
 `src/methods/builtin/charge_constraint.h`.

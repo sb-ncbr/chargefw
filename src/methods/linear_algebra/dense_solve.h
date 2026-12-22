@@ -4,11 +4,10 @@
 
 namespace chargefw::methods::linear_algebra {
 
-// The dense factorizations are defined in dense_lu.cpp and dense_cholesky.cpp, so that Eigen's
-// blocked LU and Cholesky code, with the matrix-product kernels they use, is compiled in those two
-// files instead of in every method that solves a system. Both factorize a matrix of 1,500 or more
-// rows block by block on the threads of the current oneTBB arena, with factors that do not depend
-// on the number of threads.
+// The dense factorizations are defined in dense_linear_algebra.cpp, so that Eigen's blocked LU and
+// Cholesky code, with the matrix-product kernels they use, is compiled there instead of in every
+// method that solves a system. Both factorize a matrix of 1,500 or more rows block by block on the
+// threads of the current oneTBB arena, with factors that do not depend on the number of threads.
 
 // Partial-pivoting LU factors of a square matrix. The matrix is overwritten by its factors instead
 // of copied, which halves peak memory and cache footprint for large dense systems; it must outlive

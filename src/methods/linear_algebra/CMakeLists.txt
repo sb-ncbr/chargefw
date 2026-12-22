@@ -1,9 +1,6 @@
 target_sources(chargefw_objects
         PRIVATE
-        blocked_factorization.h
-        dense_solve.h
-        dense_lu.cpp
-        dense_cholesky.cpp
+        dense_linear_algebra.cpp
         dense_product.h
-        dense_product.cpp
+        dense_solve.h
 )
