@@ -1,8 +1,7 @@
+#include "methods/linear_algebra/dense_product.h"
 #include "methods/linear_algebra/dense_solve.h"
 
-#include <Eigen/Cholesky>
 #include <Eigen/Core>
-#include <Eigen/LU>
 
 #include <snitch/snitch.hpp>
 
@@ -68,8 +67,7 @@ TEST_CASE("the Cholesky factor of a large matrix solves its system for any numbe
     const auto factor = factorize(matrix, 1);
     Eigen::VectorXd solution = rhs;
     linear_algebra::cholesky_solve_in_place(factor, solution);
-    const Eigen::VectorXd expected = matrix.llt().solve(rhs);
-    CHECK((solution - expected).cwiseAbs().maxCoeff() < 1e-12);
+    CHECK((matrix * solution - rhs).cwiseAbs().maxCoeff() < 1e-12);
 
     // The upper triangle is left as it was.
     const Eigen::MatrixXd upper = factor.triangularView<Eigen::StrictlyUpper>();
@@ -96,9 +94,8 @@ TEST_CASE("the LU factors of a large matrix solve its systems for any number of 
     rhs.col(1) = Eigen::VectorXd::LinSpaced(blocked_size, 2.0, 0.5);
 
     const auto solution = lu_solve(matrix, rhs, 1);
-    const Eigen::MatrixXd expected = matrix.partialPivLu().solve(rhs);
-    const auto scale = expected.cwiseAbs().maxCoeff();
-    CHECK((solution - expected).cwiseAbs().maxCoeff() < 1e-9 * scale);
+    const Eigen::MatrixXd residual = linear_algebra::multiply(matrix, solution) - rhs;
+    CHECK(residual.cwiseAbs().maxCoeff() < 1e-11);
 
     CHECK(lu_solve(matrix, rhs, 4) == solution);
 }
