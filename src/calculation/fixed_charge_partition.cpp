@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <numeric>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -16,208 +16,145 @@
 namespace chargefw::calculation::detail {
 namespace {
 
-struct ValidatedTarget {
-    std::vector<FixedAtomCharge> sources;
-    double active_charge = 0.0;
-};
+[[noreturn]] auto refuse(const std::string& reason) -> void {
+    throw RequestError{RequestErrorKind::invalid_fixed_ions, reason};
+}
 
-[[nodiscard]] auto validate_and_group_sources(const core::MoleculeCollection& molecules,
-                                              const FixedIons& fixed_ions)
-    -> std::vector<ValidatedTarget> {
-    auto selected_sources = fixed_ions.sources;
+[[nodiscard]] auto source_description(const core::Molecule& molecule,
+                                      const std::size_t molecule_index,
+                                      const std::size_t atom_index) -> std::string {
+    return "fixed charge source at " +
+           core::detail::molecule_description(molecule, molecule_index) + ", " +
+           core::detail::atom_description(molecule, atom_index);
+}
+
+// The sources of each molecule in atom order, each naming an existing atom once.
+[[nodiscard]] auto group_sources(const core::MoleculeCollection& molecules,
+                                 const FixedIons& fixed_ions)
+    -> std::vector<std::vector<FixedAtomCharge>> {
+    auto grouped = std::vector<std::vector<FixedAtomCharge>>(molecules.size());
     for (const auto& source : fixed_ions.sources) {
         if (source.molecule_index >= molecules.size()) {
-            throw RequestError{
-                RequestErrorKind::invalid_fixed_ions,
-                "fixed charge source molecule index " + std::to_string(source.molecule_index) +
-                    " is out of range (molecule count " + std::to_string(molecules.size()) + ")"};
+            refuse("fixed charge source molecule index " + std::to_string(source.molecule_index) +
+                   " is out of range (molecule count " + std::to_string(molecules.size()) + ")");
         }
         const auto& molecule = molecules[source.molecule_index];
         if (source.atom_index >= molecule.atom_count()) {
-            throw RequestError{
-                RequestErrorKind::invalid_fixed_ions,
-                "fixed charge source at " +
-                    core::detail::molecule_description(molecule, source.molecule_index) +
-                    " has atom index " + std::to_string(source.atom_index) +
-                    " out of range (atom count " + std::to_string(molecule.atom_count()) + ")"};
+            refuse("fixed charge source at " +
+                   core::detail::molecule_description(molecule, source.molecule_index) +
+                   " has atom index " + std::to_string(source.atom_index) +
+                   " out of range (atom count " + std::to_string(molecule.atom_count()) + ")");
         }
         if (!std::isfinite(source.charge)) {
-            throw RequestError{
-                RequestErrorKind::invalid_fixed_ions,
-                "fixed charge source at " +
-                    core::detail::molecule_description(molecule, source.molecule_index) + ", " +
-                    core::detail::atom_description(molecule, source.atom_index) +
-                    " has non-finite charge"};
+            refuse(source_description(molecule, source.molecule_index, source.atom_index) +
+                   " has non-finite charge");
+        }
+        grouped[source.molecule_index].push_back(source);
+    }
+    for (std::size_t molecule_index = 0; molecule_index < grouped.size(); ++molecule_index) {
+        auto& sources = grouped[molecule_index];
+        std::ranges::sort(sources, {}, &FixedAtomCharge::atom_index);
+        const auto duplicate =
+            std::ranges::adjacent_find(sources, {}, &FixedAtomCharge::atom_index);
+        if (duplicate != sources.end()) {
+            refuse("duplicate " + source_description(molecules[molecule_index], molecule_index,
+                                                     duplicate->atom_index));
         }
     }
+    return grouped;
+}
 
-    std::ranges::sort(selected_sources, {}, [](const FixedAtomCharge& source) {
-        return std::pair{source.molecule_index, source.atom_index};
-    });
-    for (std::size_t index = 1; index < selected_sources.size(); ++index) {
-        if (selected_sources[index].molecule_index == selected_sources[index - 1].molecule_index &&
-            selected_sources[index].atom_index == selected_sources[index - 1].atom_index) {
-            const auto& source = selected_sources[index];
-            const auto& molecule = molecules[source.molecule_index];
-            throw RequestError{
-                RequestErrorKind::invalid_fixed_ions,
-                "duplicate fixed charge source at " +
-                    core::detail::molecule_description(molecule, source.molecule_index) + ", " +
-                    core::detail::atom_description(molecule, source.atom_index)};
+auto check_conformer(const core::Molecule& molecule, const std::size_t molecule_index,
+                     const std::size_t conformer_index,
+                     const std::span<const FixedAtomCharge> sources, const std::vector<bool>& fixed)
+    -> void {
+    const auto place = core::detail::issue_place(molecule, molecule_index, conformer_index) + ", ";
+    const auto positions = molecule.conformers()[conformer_index].positions();
+    for (std::size_t atom_index = 0; atom_index < positions.size(); ++atom_index) {
+        const auto& position = positions[atom_index];
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
+            !std::isfinite(position.z)) {
+            refuse("fixed ions have non-finite coordinates at " + place +
+                   core::detail::atom_description(molecule, atom_index));
         }
     }
-
-    auto targets = std::vector<ValidatedTarget>(molecules.size());
-
-    for (auto first = selected_sources.begin(); first != selected_sources.end();) {
-        const auto molecule_index = first->molecule_index;
-        const auto last = std::ranges::find_if(first, selected_sources.end(),
-                                               [molecule_index](const FixedAtomCharge& selected) {
-                                                   return selected.molecule_index != molecule_index;
-                                               });
-        const auto& molecule = molecules[molecule_index];
-        auto& target = targets[molecule_index];
-        target.sources.assign(first, last);
-
-        auto selected_mask = std::vector<bool>(molecule.atom_count(), false);
-        for (auto selected = first; selected != last; ++selected) {
-            selected_mask[selected->atom_index] = true;
-        }
-        for (const auto& bond : molecule.bonds()) {
-            if (selected_mask[bond.first_atom_index()]) {
-                throw RequestError{
-                    RequestErrorKind::invalid_fixed_ions,
-                    "fixed charge source at " +
-                        core::detail::molecule_description(molecule, molecule_index) + ", " +
-                        core::detail::atom_description(molecule, bond.first_atom_index()) +
-                        " is bonded to " +
-                        core::detail::atom_description(molecule, bond.second_atom_index())};
-            }
-            if (selected_mask[bond.second_atom_index()]) {
-                throw RequestError{
-                    RequestErrorKind::invalid_fixed_ions,
-                    "fixed charge source at " +
-                        core::detail::molecule_description(molecule, molecule_index) + ", " +
-                        core::detail::atom_description(molecule, bond.second_atom_index()) +
-                        " is bonded to " +
-                        core::detail::atom_description(molecule, bond.first_atom_index())};
-            }
-        }
-        if (static_cast<std::size_t>(std::ranges::count(selected_mask, true)) ==
-            molecule.atom_count()) {
-            throw RequestError{RequestErrorKind::invalid_fixed_ions,
-                               "fixed ions leave no active atoms in " +
-                                   core::detail::molecule_description(molecule, molecule_index)};
-        }
-
-        if (molecule.conformer_count() == 0) {
-            throw RequestError{RequestErrorKind::invalid_fixed_ions,
-                               "fixed ions require a conformer in " +
-                                   core::detail::molecule_description(molecule, molecule_index)};
-        }
-        for (std::size_t conformer_index = 0; conformer_index < molecule.conformer_count();
-             ++conformer_index) {
-            const auto positions = molecule.conformers()[conformer_index].positions();
-            for (std::size_t atom_index = 0; atom_index < positions.size(); ++atom_index) {
-                const auto& position = positions[atom_index];
-                if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
-                    !std::isfinite(position.z)) {
-                    throw RequestError{
-                        RequestErrorKind::invalid_fixed_ions,
-                        "fixed ions have non-finite coordinates at " +
-                            core::detail::molecule_description(molecule, molecule_index) +
-                            ", conformer " + std::to_string(conformer_index + 1) + ", " +
-                            core::detail::atom_description(molecule, atom_index)};
-                }
-            }
-            // Source positions with their atom indices, sorted for lookup by position.
-            auto source_positions = std::vector<std::pair<core::Position, std::size_t>>{};
-            source_positions.reserve(static_cast<std::size_t>(last - first));
-            for (auto source = first; source != last; ++source) {
-                source_positions.emplace_back(positions[source->atom_index], source->atom_index);
-            }
-            std::ranges::sort(source_positions);
-            for (std::size_t active_atom = 0; active_atom < positions.size(); ++active_atom) {
-                if (selected_mask[active_atom]) {
-                    continue;
-                }
-                const auto found =
-                    std::ranges::lower_bound(source_positions, positions[active_atom], {},
-                                             &std::pair<core::Position, std::size_t>::first);
-                if (found != source_positions.end() && found->first == positions[active_atom]) {
-                    throw RequestError{
-                        RequestErrorKind::invalid_fixed_ions,
-                        "fixed charge source at " +
-                            core::detail::molecule_description(molecule, molecule_index) +
-                            ", conformer " + std::to_string(conformer_index + 1) + ", " +
-                            core::detail::atom_description(molecule, found->second) +
-                            " coincides with active " +
-                            core::detail::atom_description(molecule, active_atom)};
-                }
-            }
-        }
-
-        for (std::size_t atom_index = 0; atom_index < molecule.atom_count(); ++atom_index) {
-            if (!selected_mask[atom_index]) {
-                target.active_charge += molecule.atom(atom_index).formal_charge();
-            }
-        }
-        first = last;
+    // Source positions with their atom indices, sorted for lookup by position.
+    auto source_positions = std::vector<std::pair<core::Position, std::size_t>>{};
+    source_positions.reserve(sources.size());
+    for (const auto& source : sources) {
+        source_positions.emplace_back(positions[source.atom_index], source.atom_index);
     }
-
-    for (std::size_t molecule_index = 0; molecule_index < molecules.size(); ++molecule_index) {
-        auto& target = targets[molecule_index];
-        if (target.sources.empty()) {
-            target.active_charge = core::total_formal_charge(molecules[molecule_index]);
+    std::ranges::sort(source_positions);
+    for (std::size_t atom_index = 0; atom_index < positions.size(); ++atom_index) {
+        if (fixed[atom_index]) {
+            continue;
+        }
+        const auto found = std::ranges::lower_bound(source_positions, positions[atom_index], {},
+                                                    &std::pair<core::Position, std::size_t>::first);
+        if (found != source_positions.end() && found->first == positions[atom_index]) {
+            refuse("fixed charge source at " + place +
+                   core::detail::atom_description(molecule, found->second) +
+                   " coincides with active " +
+                   core::detail::atom_description(molecule, atom_index));
         }
     }
-    return targets;
+}
+
+auto check_molecule(const core::Molecule& molecule, const std::size_t molecule_index,
+                    const std::span<const FixedAtomCharge> sources) -> void {
+    auto fixed = std::vector<bool>(molecule.atom_count(), false);
+    for (const auto& source : sources) {
+        fixed[source.atom_index] = true;
+    }
+    for (const auto& bond : molecule.bonds()) {
+        const auto first = bond.first_atom_index();
+        const auto second = bond.second_atom_index();
+        if (fixed[first] || fixed[second]) {
+            const auto [source, other] =
+                fixed[first] ? std::pair{first, second} : std::pair{second, first};
+            refuse(source_description(molecule, molecule_index, source) + " is bonded to " +
+                   core::detail::atom_description(molecule, other));
+        }
+    }
+    if (sources.size() == molecule.atom_count()) {
+        refuse("fixed ions leave no active atoms in " +
+               core::detail::molecule_description(molecule, molecule_index));
+    }
+    if (molecule.conformer_count() == 0) {
+        refuse("fixed ions require a conformer in " +
+               core::detail::molecule_description(molecule, molecule_index));
+    }
+    for (std::size_t index = 0; index < molecule.conformer_count(); ++index) {
+        check_conformer(molecule, molecule_index, index, sources, fixed);
+    }
 }
 
 } // namespace
 
 auto make_fixed_charge_partition(const core::MoleculeCollection& molecules,
                                  const FixedIons& fixed_ions) -> FixedChargePartition {
-    const auto validated_targets = validate_and_group_sources(molecules, fixed_ions);
+    auto sources_by_molecule = group_sources(molecules, fixed_ions);
     auto active_molecules = std::vector<core::Molecule>{};
     auto targets = std::vector<FixedChargePartitionTarget>(molecules.size());
     active_molecules.reserve(molecules.size());
 
     for (std::size_t molecule_index = 0; molecule_index < molecules.size(); ++molecule_index) {
         const auto& source_molecule = molecules[molecule_index];
-        const auto& validated = validated_targets[molecule_index];
         auto& target = targets[molecule_index];
-        target.sources = validated.sources;
-        target.active_charge = validated.active_charge;
-
-        if (validated.sources.empty()) {
-            // Intentionally not std::ranges::iota, which Apple's libc++ lacks (see "Platforms" in
-            // DEVELOPMENT.md).
-            target.active_atom_indices.resize(source_molecule.atom_count());
-            // NOLINTNEXTLINE(modernize-use-ranges)
-            std::iota(target.active_atom_indices.begin(), target.active_atom_indices.end(),
-                      std::size_t{0});
-            target.active_bond_indices.resize(source_molecule.bond_count());
-            // NOLINTNEXTLINE(modernize-use-ranges)
-            std::iota(target.active_bond_indices.begin(), target.active_bond_indices.end(),
-                      std::size_t{0});
-            target.active_coordination_indices.resize(source_molecule.coordination_bond_count());
-            // NOLINTNEXTLINE(modernize-use-ranges)
-            std::iota(target.active_coordination_indices.begin(),
-                      target.active_coordination_indices.end(), std::size_t{0});
-            active_molecules.push_back(source_molecule);
-            continue;
+        target.sources = std::move(sources_by_molecule[molecule_index]);
+        if (!target.sources.empty()) {
+            check_molecule(source_molecule, molecule_index, target.sources);
         }
 
         const auto no_active_index = std::numeric_limits<std::size_t>::max();
         auto original_to_active =
             std::vector<std::size_t>(source_molecule.atom_count(), no_active_index);
         auto active_atoms = std::vector<core::Atom>{};
-        active_atoms.reserve(source_molecule.atom_count() - validated.sources.size());
-        auto source_iterator = validated.sources.begin();
+        active_atoms.reserve(source_molecule.atom_count() - target.sources.size());
+        auto source_iterator = target.sources.begin();
         for (std::size_t original_index = 0; original_index < source_molecule.atom_count();
              ++original_index) {
-            if (source_iterator != validated.sources.end() &&
+            if (source_iterator != target.sources.end() &&
                 source_iterator->atom_index == original_index) {
                 ++source_iterator;
                 continue;
@@ -225,6 +162,7 @@ auto make_fixed_charge_partition(const core::MoleculeCollection& molecules,
             original_to_active[original_index] = target.active_atom_indices.size();
             target.active_atom_indices.push_back(original_index);
             active_atoms.push_back(source_molecule.atom(original_index));
+            target.active_charge += source_molecule.atom(original_index).formal_charge();
         }
 
         auto active_bonds = std::vector<core::Bond>{};
@@ -267,9 +205,12 @@ auto make_fixed_charge_partition(const core::MoleculeCollection& molecules,
             active_conformers.emplace_back(std::move(active_positions),
                                            std::string{original_conformer.name()});
 
+            if (target.sources.empty()) {
+                continue;
+            }
             auto source_positions = std::vector<core::Position>{};
-            source_positions.reserve(validated.sources.size());
-            for (const auto& source : validated.sources) {
+            source_positions.reserve(target.sources.size());
+            for (const auto& source : target.sources) {
                 source_positions.push_back(original_conformer.positions()[source.atom_index]);
             }
             target.source_positions.push_back(std::move(source_positions));

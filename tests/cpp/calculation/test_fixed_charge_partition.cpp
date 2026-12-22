@@ -40,7 +40,8 @@ auto make_partition_input(const std::vector<calculation::FixedAtomCharge>& sourc
                          "alpha"},
          core::Conformer{{{0.0, 0.0, 1.0}, {1.0, 0.0, 1.0}, {3.0, 0.0, 1.0}, {2.0, 1.0, 1.0}},
                          "beta"}},
-        "affected-one"};
+        "affected-one",
+        {core::CoordinationBond{2, 3}}};
     auto second_affected = core::Molecule{
         std::vector{core::Atom{1, 1, "H0"}, core::Atom{6, 0, "C1"}, core::Atom{7, 0, "N2"},
                     core::Atom{8, -1, "O3"}},
@@ -212,6 +213,8 @@ TEST_CASE("empty fixed-charge partition is an identity copy",
             CHECK(partition.targets[index].active_bond_indices[bond_index] == bond_index);
         }
     }
+    CHECK(partition.active_molecules[1].coordination_bond_count() == 1);
+    CHECK(partition.targets[1].active_coordination_indices == std::vector<std::size_t>{0});
 }
 
 TEST_CASE("fixed-charge reassembly scatters active charges and preserves assignment metadata",
