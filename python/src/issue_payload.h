@@ -7,6 +7,8 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
+#include <string>
+
 namespace chargefw::python {
 
 // The location fields that every Python issue type has.

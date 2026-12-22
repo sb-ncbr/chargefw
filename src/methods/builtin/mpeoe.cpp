@@ -7,6 +7,8 @@
 #include <chargefw/parameters/models/parameter_view.h>
 
 #include <cmath>
+#include <cstddef>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -81,8 +83,9 @@ auto MPEOEMethod::calculate(const CalculationInput& input) const -> charges::Ato
 auto MPEOEMethod::estimate(const TargetSize& target, const MethodOptions& options) const
     -> ResourceEstimate {
     const auto iterations = options.get<int>("iters");
-    // Electronegativity vector; each iteration visits every atom and bond.
-    return {.memory_bytes = 8.0 * target.atoms,
+    // Vectors of the electronegativities, two atom parameters, and one bond parameter; each
+    // iteration visits every atom and bond.
+    return {.memory_bytes = 24.0 * target.atoms + 8.0 * target.bonds,
             .operations = iterations * (target.atoms + target.bonds)};
 }
 

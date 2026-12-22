@@ -2,6 +2,8 @@
 
 #include <chargefw/methods/method.h>
 
+#include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <string>
 

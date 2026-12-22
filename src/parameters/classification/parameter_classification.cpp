@@ -2,9 +2,14 @@
 
 #include "parameters/classification/classification_checks.h"
 
+#include <cstddef>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace chargefw::parameters {
 namespace {

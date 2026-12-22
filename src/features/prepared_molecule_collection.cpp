@@ -1,6 +1,9 @@
 #include <chargefw/features/prepared_molecule.h>
 #include <chargefw/features/prepared_molecule_collection.h>
 
+#include <cstddef>
+#include <span>
+
 namespace chargefw::features {
 
 // Built from the range in one step, which constructs each element in place; adding them one by one

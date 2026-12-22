@@ -89,9 +89,7 @@ auto assess_execution(const methods::Method& method,
     }
 
     const auto cutoff = mode == ExecutionMode::cutoff;
-    const auto supported =
-        (cutoff ? resources.supports_cutoff : resources.supports_cover) &&
-        resources.reduced_charge_policy != methods::ReducedChargePolicy::unsupported;
+    const auto supported = cutoff ? resources.supports_cutoff : resources.supports_cover;
     if (supported && requirements.coordinates) {
         return available(
             cutoff ? threshold_issues(molecules, resource_policy.cover_threshold, "cutoff", "cover")

@@ -6,6 +6,7 @@
 #include <chargefw/methods/method_requirements.h>
 
 #include <array>
+#include <span>
 
 namespace chargefw::methods::builtin {
 

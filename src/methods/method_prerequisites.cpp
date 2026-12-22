@@ -1,7 +1,9 @@
 #include <chargefw/methods/method.h>
 #include <chargefw/methods/method_prerequisites.h>
 
+#include <cstddef>
 #include <stdexcept>
+#include <string_view>
 
 namespace chargefw::methods {
 

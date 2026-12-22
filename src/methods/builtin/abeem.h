@@ -2,6 +2,8 @@
 
 #include <chargefw/methods/method.h>
 
+#include <span>
+
 namespace chargefw::methods::builtin {
 
 class ABEEMMethod final : public Method {
@@ -28,7 +30,6 @@ class ABEEMMethod final : public Method {
         requirements.resources.memory = ComplexityTerm::atoms_plus_bonds_squared;
         requirements.resources.supports_cutoff = true;
         requirements.resources.supports_cover = true;
-        requirements.resources.reduced_charge_policy = ReducedChargePolicy::uniform_target_global;
         return requirements;
     }
 

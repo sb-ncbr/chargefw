@@ -466,8 +466,10 @@ metadata, notes, requirements, and option schemas. `MethodMetadata::recommended`
 method's charges are recommended for general use. `methods::to_string()` formats the declared time
 and memory complexity, and `Method::estimate()` returns the approximate memory and operations of
 one molecule of a given `TargetSize`. A method supports cutoff and cover when
-`ResourceRequirements::supports_cutoff` and `supports_cover` are set; its `reduced_charge_policy`
-says how the fragments' charges are kept, as described in
+`ResourceRequirements::supports_cutoff` and `supports_cover` are set. For a method that keeps the
+total charge of every bonded part, `Method::reference_charges(input)` returns the reference charge of
+each atom. For one that keeps only the total of the whole molecule, it returns `std::nullopt`, and
+every atom's reference charge is an equal share of that total; see
 [How cutoff and cover work](../guide/large-structures.md#how-cutoff-and-cover-work).
 
 `methods::Method` is the interface of the built-in methods. You cannot add a method of your own:

@@ -4,26 +4,20 @@
 #include "native_input_metadata.h"
 
 #include "io/gemmi/mmcif_attachment.h"
+#include "io/read_records.h"
 
-#include <chargefw/calculation/calculation.h>
 #include <chargefw/core/bond.h>
 #include <chargefw/core/molecule.h>
 #include <chargefw/io/charge_result.h>
 #include <chargefw/io/component_dictionary.h>
 #include <chargefw/io/conformer_selection.h>
-#include <chargefw/io/json_input.h>
 #include <chargefw/io/json_output.h>
-#include <chargefw/io/mmcif_input.h>
 #include <chargefw/io/mmcif_output.h>
-#include <chargefw/io/mol2_input.h>
 #include <chargefw/io/mol2_output.h>
-#include <chargefw/io/mol_input.h>
 #include <chargefw/io/molecule_record.h>
 #include <chargefw/io/output_error.h>
 #include <chargefw/io/parse_error.h>
-#include <chargefw/io/pdb_input.h>
 #include <chargefw/io/pqr_output.h>
-#include <chargefw/io/sdf_input.h>
 #include <chargefw/io/structure_options.h>
 
 #include <nanobind/stl/array.h>
@@ -42,9 +36,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <string_view>
-#include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace nb = nanobind;
@@ -212,14 +205,6 @@ auto as_python(const std::vector<MoleculePayload>& payloads) -> nb::list {
     return result;
 }
 
-template <typename Reader> auto read_all(Reader& reader) -> std::vector<MoleculePayload> {
-    auto payloads = std::vector<MoleculePayload>{};
-    while (auto record = reader.next()) {
-        payloads.push_back(make_payload(std::move(*record)));
-    }
-    return payloads;
-}
-
 auto parse(std::string contents, std::string source_name, const std::string& format,
            const std::string& selection, const std::string& bonds, const std::string& conformers,
            const std::shared_ptr<const io::ComponentDictionary>& components) -> nb::list {
@@ -227,45 +212,15 @@ auto parse(std::string contents, std::string source_name, const std::string& for
     {
         nb::gil_scoped_release release;
         std::istringstream input{std::move(contents)};
-        const auto structural_options = [&] {
-            return io::StructureOptions{.selection = io::record_selection_from_string(selection),
-                                        .bonds = io::bond_strategy_from_string(bonds),
-                                        .conformers =
-                                            io::conformer_selection_from_string(conformers),
-                                        .components = components};
-        };
-        switch (io::molecular_source_format_from_string(format)) {
-        case io::MolecularSourceFormat::mol: {
-            auto reader = io::MolReader{input, std::move(source_name)};
-            payloads = read_all(reader);
-            break;
-        }
-        case io::MolecularSourceFormat::sdf: {
-            auto reader = io::SdfReader{input, std::move(source_name)};
-            payloads = read_all(reader);
-            break;
-        }
-        case io::MolecularSourceFormat::mol2: {
-            auto reader = io::Mol2Reader{input, std::move(source_name)};
-            payloads = read_all(reader);
-            break;
-        }
-        case io::MolecularSourceFormat::molecule_json: {
-            auto reader = io::JsonReader{input, std::move(source_name),
-                                         io::conformer_selection_from_string(conformers)};
-            payloads = read_all(reader);
-            break;
-        }
-        case io::MolecularSourceFormat::pdb: {
-            auto reader = io::PdbReader{input, std::move(source_name), structural_options()};
-            payloads = read_all(reader);
-            break;
-        }
-        case io::MolecularSourceFormat::mmcif: {
-            auto reader = io::MmcifReader{input, std::move(source_name), structural_options()};
-            payloads = read_all(reader);
-            break;
-        }
+        auto records = io::detail::read_records(
+            input, io::molecular_source_format_from_string(format), std::move(source_name),
+            {.selection = io::record_selection_from_string(selection),
+             .bonds = io::bond_strategy_from_string(bonds),
+             .conformers = io::conformer_selection_from_string(conformers),
+             .components = components});
+        payloads.reserve(records.size());
+        for (auto& record : records) {
+            payloads.push_back(make_payload(std::move(record)));
         }
     }
     return as_python(payloads);

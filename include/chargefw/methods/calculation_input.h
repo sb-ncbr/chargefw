@@ -24,11 +24,11 @@ class CalculationInput {
     // Supplied parameter classifications must match the molecule's atom/bond counts and refer
     // to existing parameter entries; otherwise construction throws std::invalid_argument.
     //
-    // reference_charges is empty or has one value per atom. A method that starts from per-atom
-    // reference charges uses these values as they are, instead of deriving and normalizing its
-    // own, and its result keeps their sum instead of target_charge. Methods without reference
-    // charges ignore them. Reduced execution passes each fragment the values of its atoms
-    // computed for the whole molecule; they need not sum to the fragment's formal charge.
+    // reference_charges is empty or has one value per atom. Cutoff and cover pass each fragment
+    // its atoms' reference charges in the whole molecule, as Method::reference_charges() describes
+    // them; they need not sum to the fragment's formal charge. A method that would derive other
+    // values from the fragment starts from these as they are, and its result keeps their sum
+    // instead of target_charge. Other methods ignore them.
     CalculationInput(const features::PreparedMolecule& prepared_molecule,
                      const MethodOptions& method_options, double target_charge,
                      const features::ConformerFeatures* geometry = nullptr,

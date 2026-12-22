@@ -2,6 +2,9 @@
 
 #include <chargefw/methods/method.h>
 
+#include <optional>
+#include <span>
+
 namespace chargefw::methods::builtin {
 
 class DummyMethod final : public Method {

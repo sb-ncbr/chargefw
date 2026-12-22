@@ -8,7 +8,7 @@
 
 #include <Eigen/Core>
 
-#include <stdexcept>
+#include <cstddef>
 #include <vector>
 
 namespace chargefw::methods::builtin {

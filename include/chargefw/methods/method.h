@@ -10,8 +10,10 @@
 #include <chargefw/methods/method_requirements.h>
 #include <chargefw/parameters/classification/parameter_classification.h>
 
+#include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace chargefw::methods {
 
@@ -54,6 +56,22 @@ class Method {
 
     [[nodiscard]] virtual auto calculate(const CalculationInput& input) const
         -> charges::AtomicCharges = 0;
+
+    // What cutoff and cover keep of the whole molecule in `input`: one charge per atom. A fragment
+    // gets the sum of its atoms' reference charges as its total charge, and the final charges of
+    // every bonded part add up to the part's reference charges. std::nullopt when the method shares
+    // the total charge among all atoms: each atom then gets an equal share of it, and only the
+    // whole molecule keeps its total.
+    //
+    // A method that moves charge only along bonds and supports cutoff or cover must override this.
+    // If its values depend on more than each atom alone, such as a sum over a bonded part, its
+    // calculate() must also start from input.reference_charges() when they are given, because it
+    // would derive other values from a fragment. If either is missing, the charges are wrong and
+    // nothing fails.
+    [[nodiscard]] virtual auto reference_charges(const CalculationInput& /*input*/) const
+        -> std::optional<std::vector<double>> {
+        return std::nullopt;
+    }
 
     // Options are validated and complete. The leading-order terms match requirements().resources.
     [[nodiscard]] virtual auto estimate(const TargetSize& target,

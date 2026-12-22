@@ -4,6 +4,7 @@
 #include <chargefw/methods/method.h>
 
 #include <array>
+#include <span>
 
 namespace chargefw::methods::builtin {
 

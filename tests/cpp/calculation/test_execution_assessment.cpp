@@ -85,11 +85,7 @@ TEST_CASE("reduced execution requires coordinates and declared support",
         "resource-test", {.resources = {.supports_cutoff = true, .supports_cover = true}}};
     const chargefw::test::StubMethod spatial{
         "resource-test",
-        {.coordinates = true,
-         .resources = {.supports_cutoff = true,
-                       .supports_cover = true,
-                       .reduced_charge_policy =
-                           methods::ReducedChargePolicy::uniform_target_global}}};
+        {.coordinates = true, .resources = {.supports_cutoff = true, .supports_cover = true}}};
     for (const auto mode : {ExecutionMode::cutoff, ExecutionMode::cover}) {
         CHECK(assess_execution(topology_only, molecules, {}, mode).availability ==
               ExecutionAvailability::unsupported);

@@ -23,14 +23,6 @@ enum class ComplexityTerm : std::uint8_t {
 
 [[nodiscard]] auto to_string(ComplexityTerm value) -> std::string_view;
 
-enum class ReducedChargePolicy : std::uint8_t {
-    unsupported,
-    uniform_target_global,
-    zero_components,
-    formal_charge_components,
-    parameterized_charge_components,
-};
-
 // Size of one calculation target: a whole molecule, one conformer, or one spatial fragment.
 struct TargetSize {
     double atoms = 0.0;
@@ -50,10 +42,10 @@ struct ResourceRequirements {
     ComplexityTerm memory = ComplexityTerm::constant;
 
     // Reduced execution is spatial: a method may set either capability only when it also requires
-    // coordinates and has a tested executor for the corresponding radius-based approximation.
+    // coordinates, has been tested with the corresponding radius-based approximation, and gives
+    // the right Method::reference_charges().
     bool supports_cutoff = false;
     bool supports_cover = false;
-    ReducedChargePolicy reduced_charge_policy = ReducedChargePolicy::unsupported;
 };
 
 struct MethodRequirements {

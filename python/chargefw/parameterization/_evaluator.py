@@ -83,10 +83,11 @@ class Evaluator:
         self._molecules = plan._molecules
         self._parameter_set = parameter_set
         self._threads = threads
+        layout = self._native._layout()
         self._layout = tuple(
-            _slot(scope, index, name, parameter_set)
-            for scope, index, name in self._native._layout()
+            _slot(scope, index, name, parameter_set) for scope, index, name in layout
         )
+        self._entry_of = tuple(index for _, index, _ in layout)
         self._values = immutable_array(np.asarray(self._native._values(), dtype=np.float64))
         # The method provides exact derivatives, which fit() uses through _normal_equations().
         self._exact = self._native._exact_derivatives()
@@ -99,27 +100,19 @@ class Evaluator:
         )
         self._atom_entries = tuple(np.asarray(entries) for entries in self._native._atom_entries())
         atom_counts, bond_counts = self._native._entry_counts()
+        counts = {"atom": atom_counts, "bond": bond_counts}
         self._matches = tuple(
-            atom_counts[index]
-            if scope == "atom"
-            else bond_counts[index]
-            if scope == "bond"
-            else None
-            for scope, index, _ in self._native._layout()
+            counts[scope][index] if scope in counts else None for scope, index, _ in layout
         )
         # Per atom slot of a type whose atoms all have one bond and whose bonds' entries follow it
         # alone, those bond entries; None otherwise.
-        single_bond_entries = self._native._single_bond_entries()
+        terminal = [
+            tuple(bonds) if single_bonded and exclusive and bonds else None
+            for single_bonded, exclusive, bonds in self._native._single_bond_entries()
+        ]
         self._terminal = tuple(
-            tuple(single_bond_entries[index][2])
-            if scope == "atom"
-            and single_bond_entries[index][0]
-            and single_bond_entries[index][1]
-            and single_bond_entries[index][2]
-            else None
-            for scope, index, _ in self._native._layout()
+            terminal[index] if scope == "atom" else None for scope, index, _ in layout
         )
-        self._entry_of = tuple(index for _, index, _ in self._native._layout())
 
     @property
     def layout(self) -> tuple[Slot, ...]:

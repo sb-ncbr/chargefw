@@ -3,7 +3,9 @@
 #include <chargefw/features/topology_features.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <queue>
+#include <span>
 #include <vector>
 
 namespace chargefw::features {

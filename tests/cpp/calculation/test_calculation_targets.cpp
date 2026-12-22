@@ -1,6 +1,7 @@
 #include "support/test_exceptions.h"
 #include "support/test_methods.h"
 
+#include "calculation/parallel_for.h"
 #include "calculation/target_execution.h"
 
 #include <chargefw/core/atom.h>
@@ -15,6 +16,8 @@
 #include <chargefw/methods/method_options.h>
 #include <chargefw/methods/method_requirements.h>
 
+#include <array>
+#include <atomic>
 #include <cstddef>
 #include <exception>
 #include <limits>
@@ -34,57 +37,59 @@ namespace methods = chargefw::methods;
 
 namespace {
 
-auto make_molecules(const std::size_t count) -> core::MoleculeCollection {
-    auto molecules = std::vector<core::Molecule>{};
-    molecules.reserve(count);
-    for (std::size_t index = 0; index < count; ++index) {
-        molecules.emplace_back(std::vector{core::Atom{6}}, std::vector<core::Bond>{},
-                               std::vector<core::Conformer>{}, "target");
+// Records the threads available to the calls for each conformer, which has its atom at x = 0 or 1,
+// and fails for the conformer at `failing_x`.
+class ProbeMethod final : public chargefw::test::StubMethod {
+  public:
+    ProbeMethod()
+        : StubMethod{"probe",
+                     {.coordinates = true,
+                      .resources = {.supports_cutoff = true, .supports_cover = true}}} {}
+
+    [[nodiscard]] auto calculate(const methods::CalculationInput& input) const
+        -> charges::AtomicCharges override {
+        const auto x = input.geometry().position(0).x;
+        concurrency.at(static_cast<std::size_t>(x)) =
+            oneapi::tbb::this_task_arena::max_concurrency();
+        if (failure != nullptr && x == failing_x) {
+            std::rethrow_exception(failure);
+        }
+        return StubMethod::calculate(input);
     }
-    return core::MoleculeCollection{std::move(molecules)};
-}
 
-auto assert_worker_budget(const calculation::detail::ParallelizationLevel parallelization,
-                          const std::size_t requested_threads, const std::size_t target_count,
-                          const std::size_t expected_fragment_threads) -> void {
-    const auto molecules = make_molecules(target_count);
-    const features::PreparedMoleculeCollection prepared{molecules};
-    const chargefw::test::StubMethod method{"target-execution"};
-    const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
-    auto received_fragment_threads = std::vector<std::size_t>(target_count);
-    const auto mode = parallelization == calculation::detail::ParallelizationLevel::targets
-                          ? calculation::ExecutionMode::full
-                          : calculation::ExecutionMode::cutoff;
+    std::exception_ptr failure;
+    double failing_x = 0.0;
+    mutable std::array<std::atomic<int>, 2> concurrency{};
+};
 
-    const auto result = calculation::detail::execute_calculation_targets(
-        selected, prepared, mode, false, parallelization, requested_threads,
-        calculation::default_calculation_observer(),
-        [&](const features::PreparedMolecule& molecule,
-            const chargefw::parameters::ParameterClassification*, const std::optional<std::size_t>,
-            const std::size_t fragment_threads,
-            const calculation::detail::ProgressContext& context) {
-            received_fragment_threads[context.target_index] = fragment_threads;
-            return charges::AtomicCharges{
-                std::vector<double>(molecule.molecule().atom_count(), 0.0)};
-        });
-
-    REQUIRE(result.size() == target_count);
-    for (std::size_t target_index = 0; target_index < target_count; ++target_index) {
-        CHECK(result.assignment(target_index).target.molecule_index == target_index);
-        CHECK(received_fragment_threads[target_index] == expected_fragment_threads);
-    }
+auto make_conformer_pair() -> core::MoleculeCollection {
+    return core::MoleculeCollection{std::vector{core::Molecule{
+        std::vector{core::Atom{6}},
+        {},
+        {core::Conformer{{core::Position{}}}, core::Conformer{{core::Position{.x = 1.0}}}},
+        "pair"}}};
 }
 
 } // namespace
 
-TEST_CASE("calculation targets distribute worker budget across parallelization levels",
+TEST_CASE("every execution mode calculates every target within the thread limit",
           "[calculation][calculation-targets]") {
-    for (const auto requested_threads : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
-        for (const auto target_count : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
-            assert_worker_budget(calculation::detail::ParallelizationLevel::targets,
-                                 requested_threads, target_count, 1);
-            assert_worker_budget(calculation::detail::ParallelizationLevel::fragments,
-                                 requested_threads, target_count, requested_threads);
+    const auto molecules = make_conformer_pair();
+    const features::PreparedMoleculeCollection prepared{molecules};
+    const ProbeMethod method;
+    const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
+    for (const auto threads : {std::size_t{0}, std::size_t{1}, std::size_t{2}}) {
+        for (const auto& policy :
+             {calculation::ExecutionPolicy{},
+              calculation::ExecutionPolicy{calculation::ExecutionMode::cutoff, 8.0},
+              calculation::ExecutionPolicy{calculation::ExecutionMode::cover, 8.0}}) {
+            CAPTURE(threads, calculation::to_string(policy.mode()));
+            const auto result =
+                calculation::detail::calculate_targets(selected, prepared, {}, policy, threads);
+            CHECK(result.size() == 2);
+            const auto expected = static_cast<int>(calculation::detail::thread_count(threads));
+            CHECK(method.concurrency[0] == expected);
+            CHECK(method.concurrency[1] == expected);
         }
     }
 }
@@ -116,28 +121,15 @@ TEST_CASE("an indexed loop runs its callable within the thread limit",
 
 TEST_CASE("calculation targets report method failures with their conformer",
           "[calculation][calculation-targets]") {
-    const auto conformer = core::Conformer{{core::Position{}}};
-    const auto molecules = core::MoleculeCollection{std::vector{
-        core::Molecule{std::vector{core::Atom{6}}, {}, {conformer, conformer}, "pair"}}};
+    const auto molecules = make_conformer_pair();
     const features::PreparedMoleculeCollection prepared{molecules};
-    const chargefw::test::StubMethod method{"target-execution"};
-    const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
     // Fails on the second conformer only, with the given exception.
+    auto method = ProbeMethod{};
+    method.failing_x = 1.0;
+    const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
     const auto calculate = [&](const std::exception_ptr& error) {
-        static_cast<void>(calculation::detail::execute_calculation_targets(
-            selected, prepared, calculation::ExecutionMode::full, true,
-            calculation::detail::ParallelizationLevel::targets, 1,
-            calculation::default_calculation_observer(),
-            [&](const features::PreparedMolecule& molecule,
-                const chargefw::parameters::ParameterClassification*,
-                const std::optional<std::size_t> conformer_index, const std::size_t,
-                const calculation::detail::ProgressContext&) {
-                if (conformer_index == 1) {
-                    std::rethrow_exception(error);
-                }
-                return charges::AtomicCharges{
-                    std::vector<double>(molecule.molecule().atom_count(), 0.0)};
-            }));
+        method.failure = error;
+        static_cast<void>(calculation::detail::calculate_targets(selected, prepared));
     };
 
     const auto failed = chargefw::test::thrown<calculation::CalculationFailed>([&] {

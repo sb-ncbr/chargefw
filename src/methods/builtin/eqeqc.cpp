@@ -1,5 +1,4 @@
 #include "methods/builtin/eqeqc.h"
-#include "methods/atom_parameter_values.h"
 #include "methods/builtin/charge_constraint.h"
 
 #include "methods/builtin/eqeq.h"
@@ -11,7 +10,6 @@
 
 #include <cmath>
 #include <cstddef>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -48,8 +46,7 @@ auto EQeqCMethod::calculate(const CalculationInput& input) const -> charges::Ato
                             "common parameter 'alpha' must be positive; use another parameter set"};
     }
 
-    // The pair loop below reads Dz O(n^2) times; resolve it once per atom.
-    const auto dz = methods::detail::atom_parameter_values(parameters, "Dz", atom_count);
+    const auto dz = parameters.atom("Dz");
     auto values = eqeq_core::calculate(input);
 
     const auto& table = core::periodic_table();

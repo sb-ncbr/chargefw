@@ -4,10 +4,14 @@
 
 #include <chargefw/core/molecule.h>
 
+#include <cstddef>
 #include <initializer_list>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace chargefw::io {
 

@@ -1,8 +1,6 @@
-#include "calculation/calculation_request.h"
-#include "calculation/cover_execution.h"
-#include "calculation/cutoff_execution.h"
-#include "calculation/fixed_charge_partition.h"
-#include "calculation/reduced_execution.h"
+#include "calculation/fixed_ion_partition.h"
+#include "calculation/fragment_calculation.h"
+#include "calculation/target_execution.h"
 #include "features/topology_helpers.h"
 #include "support/test_calculation.h"
 #include "support/test_exceptions.h"
@@ -67,10 +65,7 @@ class FailingFixedIonsFragmentMethod final : public chargefw::test::StubMethod {
     FailingFixedIonsFragmentMethod()
         : StubMethod{"failing-fixed-ions-fragment",
                      {.coordinates = true,
-                      .resources = {.supports_cutoff = true,
-                                    .supports_cover = true,
-                                    .reduced_charge_policy =
-                                        methods::ReducedChargePolicy::uniform_target_global},
+                      .resources = {.supports_cutoff = true, .supports_cover = true},
                       .supports_fixed_point_sources = true}} {}
 
     [[nodiscard]] auto calculate(const methods::CalculationInput&) const
@@ -80,6 +75,20 @@ class FailingFixedIonsFragmentMethod final : public chargefw::test::StubMethod {
 
     std::exception_ptr failure =
         std::make_exception_ptr(std::runtime_error{"deliberate fragment failure"});
+};
+
+// Gives one reference charge, whatever the number of atoms.
+class OneReferenceChargeMethod final : public chargefw::test::StubMethod {
+  public:
+    OneReferenceChargeMethod()
+        : StubMethod{"one-reference-charge",
+                     {.coordinates = true,
+                      .resources = {.supports_cutoff = true, .supports_cover = true}}} {}
+
+    [[nodiscard]] auto reference_charges(const methods::CalculationInput&) const
+        -> std::optional<std::vector<double>> override {
+        return std::vector{0.0};
+    }
 };
 
 auto make_eqeqc_parameters() -> parameters::ParameterSet {
@@ -249,7 +258,7 @@ TEST_CASE("fragment classification projects source entries to local indices",
     REQUIRE(std::ranges::equal(fragment.local_to_source_atom_indices(),
                                std::vector<std::size_t>{2, 3}));
 
-    const auto projected = calculation::detail::project_classification(
+    const auto projected = calculation::detail::fragment_classification(
         parameters::ParameterClassification{
             parameters::AtomParameterClassification{{10, 11, 12, 13}},
             parameters::BondParameterClassification{{20, 21}}},
@@ -259,7 +268,7 @@ TEST_CASE("fragment classification projects source entries to local indices",
     CHECK(std::ranges::equal(projected.bond().parameter_entry_indices(),
                              std::vector<std::size_t>{21}));
 
-    const auto atom_only = calculation::detail::project_classification(
+    const auto atom_only = calculation::detail::fragment_classification(
         parameters::ParameterClassification{
             parameters::AtomParameterClassification{{10, 11, 12, 13}}},
         fragment);
@@ -272,11 +281,7 @@ TEST_CASE("direct reduced execution validates inputs and distributes a uniform t
           "[calculation][reduced-execution]") {
     const chargefw::test::StubMethod zero_method{
         "zero-fragment",
-        {.coordinates = true,
-         .resources = {.supports_cutoff = true,
-                       .supports_cover = true,
-                       .reduced_charge_policy =
-                           methods::ReducedChargePolicy::uniform_target_global}}};
+        {.coordinates = true, .resources = {.supports_cutoff = true, .supports_cover = true}}};
     const auto charged_molecule = core::Molecule{
         std::vector{core::Atom{1, 1}, core::Atom{1, 0}},
         {},
@@ -298,30 +303,49 @@ TEST_CASE("direct reduced execution validates inputs and distributes a uniform t
                                 ? calculation::ExecutionPolicy{}
                                 : calculation::ExecutionPolicy{mode, 8.0};
         CHECK_THROWS_AS(
-            calculation::calculate(
-                {.molecules = prepared, .selected = invalid_selected, .execution_policy = policy}),
+            calculation::detail::calculate_targets(invalid_selected, prepared, {}, policy),
             std::invalid_argument);
-        CHECK_THROWS_MATCHES(calculation::calculate({.molecules = no_conformer_prepared,
-                                                     .selected = selected,
-                                                     .execution_policy = policy}),
-                             std::invalid_argument,
-                             snitch::matchers::with_what_contains{"molecule 2"});
+        CHECK_THROWS_MATCHES(
+            calculation::detail::calculate_targets(selected, no_conformer_prepared, {}, policy),
+            std::invalid_argument, snitch::matchers::with_what_contains{"molecule 2"});
     }
 
-    const auto cutoff = calculation::calculate(
-        {.molecules = prepared,
-         .selected = selected,
-         .execution_policy = calculation::ExecutionPolicy{calculation::ExecutionMode::cutoff, 8.0},
-         .max_threads = 2});
-    CHECK(cutoff.charges.assignment(0).charges[0] == 0.5);
-    CHECK(cutoff.charges.assignment(0).charges[1] == 0.5);
+    const chargefw::test::StubMethod full_only{"full-only", {.coordinates = true}};
+    const methods::ApplicableMethod unsupported{.method = &full_only, .parameter_set = nullptr};
+    for (const auto mode :
+         {calculation::ExecutionMode::cutoff, calculation::ExecutionMode::cover}) {
+        CHECK_THROWS_AS(calculation::detail::calculate_targets(
+                            unsupported, prepared, {}, calculation::ExecutionPolicy{mode, 8.0}),
+                        std::invalid_argument);
+    }
 
-    const auto cover = calculation::calculate(
-        {.molecules = prepared,
-         .selected = selected,
-         .execution_policy = calculation::ExecutionPolicy{calculation::ExecutionMode::cover, 8.0}});
-    CHECK(cover.charges.assignment(0).charges[0] == 0.5);
-    CHECK(cover.charges.assignment(0).charges[1] == 0.5);
+    const auto cutoff = calculation::detail::calculate_targets(
+        selected, prepared, {},
+        calculation::ExecutionPolicy{calculation::ExecutionMode::cutoff, 8.0}, 2);
+    CHECK(cutoff.assignment(0).charges[0] == 0.5);
+    CHECK(cutoff.assignment(0).charges[1] == 0.5);
+
+    const auto cover = calculation::detail::calculate_targets(
+        selected, prepared, {},
+        calculation::ExecutionPolicy{calculation::ExecutionMode::cover, 8.0});
+    CHECK(cover.assignment(0).charges[0] == 0.5);
+    CHECK(cover.assignment(0).charges[1] == 0.5);
+}
+
+TEST_CASE("reduced execution refuses a wrong number of reference charges",
+          "[calculation][reduced-execution]") {
+    const OneReferenceChargeMethod method;
+    const core::MoleculeCollection collection{std::vector{chargefw::test::make_water()}};
+    const features::PreparedMoleculeCollection prepared{collection};
+    const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
+    for (const auto mode :
+         {calculation::ExecutionMode::cutoff, calculation::ExecutionMode::cover}) {
+        CAPTURE(calculation::to_string(mode));
+        CHECK_THROWS_MATCHES(calculation::detail::calculate_targets(
+                                 selected, prepared, {}, calculation::ExecutionPolicy{mode, 8.0}),
+                             std::logic_error,
+                             snitch::matchers::with_what_contains{"reference charges"});
+    }
 }
 
 TEST_CASE("automatic execution selects reduced modes from resource thresholds",
@@ -377,9 +401,10 @@ TEST_CASE("automatic execution selects reduced modes from resource thresholds",
     CHECK(explicit_cutoff_above_cover_threshold.effective->warnings.size() == 1);
 }
 
-TEST_CASE("whole-molecule reduced execution matches full execution for each charge policy",
-          "[calculation][reduced-execution]") {
-    struct PolicyCase {
+TEST_CASE(
+    "whole-molecule reduced execution matches full execution for each kind of reference charges",
+    "[calculation][reduced-execution]") {
+    struct MethodCase {
         std::string_view method_id;
         parameters::ParameterSet parameter_set;
         core::Molecule molecule;
@@ -391,8 +416,7 @@ TEST_CASE("whole-molecule reduced execution matches full execution for each char
         chargefw::test::SqeHoValues{.hydrogen_q0 = 0.25, .oxygen_q0 = -0.5};
     const auto point_reference_charges = chargefw::test::SqeHoValues{
         .hydrogen_width = 0.0, .oxygen_width = 0.0, .hydrogen_q0 = 0.25, .oxygen_q0 = -0.5};
-    // EEM, SQE, SQE+q0, and SQE+qp cover the four reduced-charge policies.
-    const auto cases = std::vector<PolicyCase>{
+    const auto cases = std::vector<MethodCase>{
         {"eem", chargefw::test::make_eem_parameters(), water},
         {"sqe", chargefw::test::make_sqe_ho_parameters("sqe"), water},
         {"sqe", chargefw::test::make_sqe_ho_parameters("sqe", point_charges), water},
@@ -614,27 +638,33 @@ TEST_CASE("reduced fragment calculations forward the complete fixed-source envir
         const auto* method = methods::method_registry().find(method_id);
         REQUIRE(method != nullptr);
         const auto options = methods::make_default_options(method->option_schema());
-        const methods::ApplicableMethod selected{.method = method,
-                                                 .parameter_set = &parameter_set,
-                                                 .method_options = options,
-                                                 .classifications = {classification}};
-        const auto charge_context = calculation::detail::prepare_reduced_charge_context(
-            selected, prepared, &classification);
+        const parameters::ParameterView parameter_view{parameter_set, classification};
+        const auto full_target = core::total_formal_charge(molecule);
+        const auto zero_source = std::array{methods::FixedPointSource{source.position, 0.0}};
+        const methods::CalculationInput no_source_input{prepared, options, full_target, &geometry,
+                                                        &parameter_view};
+        const methods::CalculationInput zero_source_input{prepared,  options,         full_target,
+                                                          &geometry, &parameter_view, zero_source};
+        const methods::CalculationInput full_input{prepared,  options,         full_target,
+                                                   &geometry, &parameter_view, sources};
+        const auto references =
+            calculation::detail::whole_molecule_charges(*method, no_source_input).references;
         const features::SpatialFragmentBuilder builder{prepared, geometry};
         constexpr auto fragment_radius = 8.0;
         const auto fragment = builder.build(0, fragment_radius);
         REQUIRE(fragment.molecule().atom_count() < molecule.atom_count());
 
-        const auto fragment_target =
-            calculation::detail::fragment_target_charge(charge_context, fragment);
+        auto fragment_target = 0.0;
+        for (const auto atom : fragment.local_to_source_atom_indices()) {
+            fragment_target += references[atom];
+        }
 
-        const auto no_source_fragment = calculation::detail::calculate_fragment_charges(
-            selected, &classification, fragment, charge_context);
-        const auto zero_source = std::array{methods::FixedPointSource{source.position, 0.0}};
-        const auto zero_source_fragment = calculation::detail::calculate_fragment_charges(
-            selected, &classification, fragment, charge_context, zero_source);
-        const auto sourced_fragment = calculation::detail::calculate_fragment_charges(
-            selected, &classification, fragment, charge_context, sources);
+        const auto no_source_fragment =
+            calculation::detail::calculate_fragment(*method, no_source_input, references, fragment);
+        const auto zero_source_fragment = calculation::detail::calculate_fragment(
+            *method, zero_source_input, references, fragment);
+        const auto sourced_fragment =
+            calculation::detail::calculate_fragment(*method, full_input, references, fragment);
         CHECK(std::abs(std::accumulate(no_source_fragment.values().begin(),
                                        no_source_fragment.values().end(), 0.0) -
                        fragment_target) < 1.0e-10);
@@ -650,17 +680,11 @@ TEST_CASE("reduced fragment calculations forward the complete fixed-source envir
 
         const auto full_fragment = builder.build(0, 100.0);
         REQUIRE(full_fragment.molecule().atom_count() == molecule.atom_count());
-        const auto no_source_whole = calculation::detail::calculate_fragment_charges(
-            selected, &classification, full_fragment, charge_context);
-        const auto sourced_whole = calculation::detail::calculate_fragment_charges(
-            selected, &classification, full_fragment, charge_context, sources);
-        const parameters::ParameterView parameter_view{parameter_set, classification};
-        const auto full_target = core::total_formal_charge(molecule);
-        const methods::CalculationInput full_input{prepared,  options,         full_target,
-                                                   &geometry, &parameter_view, sources};
+        const auto no_source_whole = calculation::detail::calculate_fragment(
+            *method, no_source_input, references, full_fragment);
+        const auto sourced_whole =
+            calculation::detail::calculate_fragment(*method, full_input, references, full_fragment);
         const auto full_reference = method->calculate(full_input);
-        const methods::CalculationInput no_source_input{prepared, options, full_target, &geometry,
-                                                        &parameter_view};
         const auto no_source_reference = method->calculate(no_source_input);
         const auto source_indices = full_fragment.local_to_source_atom_indices();
         REQUIRE(source_indices.size() == molecule.atom_count());
@@ -707,15 +731,13 @@ TEST_CASE("SQE+qp fragments start pieces of a split component from its reference
     const auto* method = methods::method_registry().find("sqeqp");
     REQUIRE(method != nullptr);
     const auto options = methods::make_default_options(method->option_schema());
-    const methods::ApplicableMethod selected{.method = method,
-                                             .parameter_set = &parameter_set,
-                                             .method_options = options,
-                                             .classifications = {classification}};
-    const auto context =
-        calculation::detail::prepare_reduced_charge_context(selected, prepared, &classification);
+    const parameters::ParameterView parameter_view{parameter_set, classification};
+    const methods::CalculationInput input{prepared, options, core::total_formal_charge(molecule),
+                                          &geometry, &parameter_view};
+    const auto references = calculation::detail::whole_molecule_charges(*method, input).references;
     const auto fragment = features::SpatialFragmentBuilder{prepared, geometry}.build(0, 3.0);
-    const auto charges = calculation::detail::calculate_fragment_charges(selected, &classification,
-                                                                         fragment, context);
+    const auto charges =
+        calculation::detail::calculate_fragment(*method, input, references, fragment);
 
     const auto source_indices = fragment.local_to_source_atom_indices();
     const auto pieces =
@@ -727,7 +749,7 @@ TEST_CASE("SQE+qp fragments start pieces of a split component from its reference
         auto formal = 0.0;
         auto calculated = 0.0;
         for (const auto local_index : piece) {
-            reference += context.reference_charges.at(source_indices[local_index]);
+            reference += references.at(source_indices[local_index]);
             formal += fragment.molecule().atom(local_index).formal_charge();
             calculated += charges[local_index];
         }
@@ -746,10 +768,10 @@ TEST_CASE("fixed-charge cutoff and cover diagnostics map active centers to origi
                        {},
                        {core::Conformer{{core::Position{.x = 0.0}, core::Position{.x = 20.0}}}},
                        "mapped-source"}}};
-    const auto partition = calculation::detail::make_fixed_charge_partition(
+    const auto partition = calculation::detail::FixedIonPartition{
         original, calculation::FixedIons{
-                      .sources = {{.molecule_index = 0, .atom_index = 0, .charge = 0.25}}});
-    const features::PreparedMoleculeCollection active{partition.active_molecules};
+                      .sources = {{.molecule_index = 0, .atom_index = 0, .charge = 0.25}}}};
+    const features::PreparedMoleculeCollection active{partition.calculated(original)};
     FailingFixedIonsFragmentMethod method;
     const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
 
@@ -757,15 +779,8 @@ TEST_CASE("fixed-charge cutoff and cover diagnostics map active centers to origi
          {calculation::ExecutionMode::cutoff, calculation::ExecutionMode::cover}) {
         const auto policy = calculation::ExecutionPolicy{mode, 8.0};
         const auto calculate = [&] {
-            if (mode == calculation::ExecutionMode::cutoff) {
-                static_cast<void>(calculation::calculate_cutoff_charges(
-                    selected, active, policy, 1, calculation::default_calculation_observer(),
-                    &partition));
-            } else {
-                static_cast<void>(calculation::calculate_cover_charges(
-                    selected, active, policy, 1, calculation::default_calculation_observer(),
-                    &partition));
-            }
+            static_cast<void>(
+                calculation::detail::calculate_targets(selected, active, partition, policy, 1));
         };
         // A method failure names the atom of the failed fragment as in the input molecule: the
         // hydrogen after the fixed ion.
@@ -844,16 +859,16 @@ TEST_CASE("fragments carry the coordination bonds between their atoms",
         parameters::AtomParameterClassification{{0, 1, 0, 1, 0}},
         parameters::BondParameterClassification{},
         parameters::CoordinationParameterClassification{{std::nullopt, 3, 7}}};
-    CHECK(calculation::detail::project_classification(source_classification, edge)
+    CHECK(calculation::detail::fragment_classification(source_classification, edge)
               .coordination()
               .empty());
     const auto projected =
-        calculation::detail::project_classification(source_classification, whole).coordination();
+        calculation::detail::fragment_classification(source_classification, whole).coordination();
     REQUIRE(projected.size() == 2);
     CHECK_FALSE(projected.entry(0).has_value());
     CHECK(projected.entry(1) == std::optional<std::size_t>{3});
     const auto projected_other =
-        calculation::detail::project_classification(source_classification, other).coordination();
+        calculation::detail::fragment_classification(source_classification, other).coordination();
     REQUIRE(projected_other.size() == 1);
     CHECK(projected_other.entry(0) == std::optional<std::size_t>{7});
 }

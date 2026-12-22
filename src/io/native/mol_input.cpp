@@ -8,7 +8,6 @@
 #include <chargefw/core/atom.h>
 #include <chargefw/core/bond.h>
 #include <chargefw/core/conformer.h>
-#include <chargefw/core/molecule.h>
 #include <chargefw/core/periodic_table.h>
 #include <chargefw/core/position.h>
 #include <chargefw/io/parse_error.h>
@@ -16,9 +15,10 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <istream>
+#include <memory>
 #include <optional>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>

@@ -51,6 +51,19 @@
   refused as `unrepresentable`, because readers could not tell the two apart; such a record used to
   be written. Give the residues different author chains or numbers.
 
+### C++ library
+
+- **Breaking change:** `ParameterView::atom()` and `bond()` return a `std::vector<double>` with one
+  value per atom or bond. `AtomParameterAccessor` and `BondParameterAccessor` are removed. A
+  parameter name missing from a matched entry now throws at this call; before, it threw when the
+  value was read. Store the vector before indexing it: `view.atom("B")[i]` builds the whole vector
+  each time, and a reference to such an element dangles.
+- **Breaking change:** `ReducedChargePolicy` and `ResourceRequirements::reduced_charge_policy` are
+  removed. Call `Method::reference_charges(input)` instead: it returns the reference charge of each
+  atom when cutoff and cover keep the total of every bonded part, and `std::nullopt` when they keep
+  only the total of the whole molecule. `supports_cutoff` and `supports_cover` still say whether a
+  method can run them, and the calculated charges are the same as before.
+
 ## 3.0.0
 
 ChargeFW 3.0.0 is the first release of ChargeFW 3, the successor of

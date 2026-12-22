@@ -2,6 +2,9 @@
 #include <chargefw/charges/atomic_charges.h>
 #include <chargefw/methods/calculation_input.h>
 
+#include <utility>
+#include <vector>
+
 namespace chargefw::methods::builtin {
 auto FormalMethod::calculate(const CalculationInput& input) const -> charges::AtomicCharges {
     std::vector<double> values;

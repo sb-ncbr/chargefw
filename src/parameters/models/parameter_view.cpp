@@ -1,40 +1,27 @@
 #include <chargefw/parameters/models/parameter_view.h>
 
-#include <utility>
+#include <cstddef>
+#include <span>
+#include <string_view>
+#include <vector>
 
 namespace chargefw::parameters {
 
-AtomParameterAccessor::AtomParameterAccessor(const AtomParameters& parameters,
-                                             const AtomParameterClassification& classification,
-                                             std::string parameter_name)
-    : parameters_{&parameters}, classification_{&classification},
-      parameter_name_{std::move(parameter_name)} {}
+namespace {
 
-auto AtomParameterAccessor::operator[](const std::size_t atom_index) const -> double {
-    const auto parameter_entry_index = (*classification_)[atom_index];
-    return parameters_->parameter(parameter_entry_index, parameter_name_);
+template <typename Parameters>
+[[nodiscard]] auto matched_values(const Parameters& parameters,
+                                  const std::span<const std::size_t> entry_indices,
+                                  const std::string_view name) -> std::vector<double> {
+    auto values = std::vector<double>{};
+    values.reserve(entry_indices.size());
+    for (const auto entry_index : entry_indices) {
+        values.push_back(parameters.parameter(entry_index, name));
+    }
+    return values;
 }
 
-auto AtomParameterAccessor::at(const std::size_t atom_index) const -> double {
-    const auto parameter_entry_index = classification_->at(atom_index);
-    return parameters_->parameter(parameter_entry_index, parameter_name_);
-}
-
-BondParameterAccessor::BondParameterAccessor(const BondParameters& parameters,
-                                             const BondParameterClassification& classification,
-                                             std::string parameter_name)
-    : parameters_{&parameters}, classification_{&classification},
-      parameter_name_{std::move(parameter_name)} {}
-
-auto BondParameterAccessor::operator[](const std::size_t bond_index) const -> double {
-    const auto parameter_entry_index = (*classification_)[bond_index];
-    return parameters_->parameter(parameter_entry_index, parameter_name_);
-}
-
-auto BondParameterAccessor::at(const std::size_t bond_index) const -> double {
-    const auto parameter_entry_index = classification_->at(bond_index);
-    return parameters_->parameter(parameter_entry_index, parameter_name_);
-}
+} // namespace
 
 ParameterView::ParameterView(const ParameterSet& parameter_set,
                              const ParameterClassification& classification)
@@ -52,14 +39,14 @@ auto ParameterView::common(const std::string_view name) const -> double {
     return parameter_set_->common().parameter(name);
 }
 
-auto ParameterView::atom(const std::string_view name) const -> AtomParameterAccessor {
-    return AtomParameterAccessor{parameter_set_->atom(), classification_->atom(),
-                                 std::string{name}};
+auto ParameterView::atom(const std::string_view name) const -> std::vector<double> {
+    return matched_values(parameter_set_->atom(), classification_->atom().parameter_entry_indices(),
+                          name);
 }
 
-auto ParameterView::bond(const std::string_view name) const -> BondParameterAccessor {
-    return BondParameterAccessor{parameter_set_->bond(), classification_->bond(),
-                                 std::string{name}};
+auto ParameterView::bond(const std::string_view name) const -> std::vector<double> {
+    return matched_values(parameter_set_->bond(), classification_->bond().parameter_entry_indices(),
+                          name);
 }
 
 } // namespace chargefw::parameters

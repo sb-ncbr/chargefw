@@ -120,15 +120,14 @@ cmake --preset clang-tidy
 cmake --build build/clang-tidy
 ```
 
-The sanitizer presets build and test in the same way, but their compiles need more memory: on 16
-cores, a clean `clang-ubsan` build peaks at about 15 GiB and a `clang-asan` build at about 7.5 GiB.
-Most of it comes from the three files in `src/methods/linear_algebra/`, which need 4.0 to 5.7 GiB
-each with UBSan, so fewer jobs lower the peak only below three; with one job a UBSan build needs
-about 6 GiB:
+The sanitizer presets build and test in the same way, but their compiles need more memory. Most of it
+goes to one file, `src/methods/linear_algebra/dense_linear_algebra.cpp`, which needs about 6.5 GiB
+with UBSan and 3.5 GiB with ASan; every other file needs less than 0.7 GiB. With 4 jobs, a clean
+`clang-ubsan` build peaks at about 7 GiB and a `clang-asan` build at about 4.5 GiB:
 
 ```bash
 cmake --preset clang-ubsan
-cmake --build build/clang-ubsan --parallel 1
+cmake --build build/clang-ubsan --parallel 4
 ctest --test-dir build/clang-ubsan --output-on-failure -E '^cpptest$'
 ```
 
@@ -371,12 +370,31 @@ The application-facing charge result owns those ordered imported records togethe
 execution result. The writers consume that boundary directly, keeping source correspondence out of the
 scientific calculation engine without requiring parallel caller-supplied structures or contexts.
 
+**One executor runs every execution mode.** `calculate_targets()`
+(`src/calculation/target_execution.h`) goes over the molecules and conformers and handles threads,
+progress, cancellation, fixed ions, and failures. In full execution it calls the method on the whole
+molecule. In cutoff and cover it calls `calculate_by_fragments()`
+(`src/calculation/fragment_calculation.h`) instead, which takes the same input as the method and
+approximates its charges.
+
+The executor handles fixed ions around that call. `FixedIonPartition`
+(`src/calculation/fixed_ion_partition.h`) holds the molecules without their fixed ions and translates
+atom indices back to the supplied molecules; the method gets the ions as point charges in its input.
+Without fixed ions the partition is empty and leaves molecules and indices unchanged, so the
+translation needs no separate case.
+
+A method that supports cutoff and cover sets `supports_cutoff` and `supports_cover`. If it moves
+charge only along bonds, it also overrides `Method::reference_charges()`; the comment there says what
+its `calculate()` must do with them. A mistake here gives wrong charges without an error. The tests
+of the SQE methods in `tests/cpp/calculation/test_reduced_execution.cpp` find such mistakes, so add
+the new method to them.
+
 **Dense linear algebra is compiled in one place.** An Eigen decomposition or product of two
 dynamic-size matrices compiles Eigen's blocked LU, Cholesky, and matrix-product kernels into the
 file that uses it: about 2 GiB of compiler memory and 10 s in a debug build, and about 5 GiB with
 UBSan. Methods and the fitting code therefore assemble their matrices with Eigen in their own files
 and factorize, solve, and multiply them through `src/methods/linear_algebra/`
-(`chargefw::methods::linear_algebra`), which compiles those kernels once per operation. Add a helper
+(`chargefw::methods::linear_algebra`), which compiles those kernels once, in one file. Add a helper
 there instead of calling a decomposition or a large matrix product in a method. The total-charge
 constraint that the equalization methods add to their systems is chemistry and stays in
 `src/methods/builtin/charge_constraint.h`.

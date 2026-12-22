@@ -5,7 +5,7 @@
 #include "parameterization/parameter_columns.h"
 
 #include "calculation/assessment_access.h"
-#include "calculation/fixed_charge_partition.h"
+#include "calculation/fixed_ion_partition.h"
 #include "calculation/parallel_for.h"
 #include "calculation/target_execution.h"
 #include "calculation/target_input.h"
@@ -124,16 +124,18 @@ struct TargetTerms {
     }
 }
 
-[[nodiscard]] auto target_terms(
-    const methods::ApplicableMethod& selected, const detail::MethodDerivatives& derivatives,
-    const features::PreparedMolecule& molecule,
-    const parameters::ParameterClassification& classification,
-    const std::optional<std::size_t> conformer_index,
-    const calculation::detail::FixedChargePartitionTarget* partition_target, const SlotTable& table,
-    const std::size_t slot_count, const std::span<const double> references,
-    const std::span<const double> weights) -> TargetTerms {
+[[nodiscard]] auto target_terms(const methods::ApplicableMethod& selected,
+                                const detail::MethodDerivatives& derivatives,
+                                const features::PreparedMolecule& molecule,
+                                const parameters::ParameterClassification& classification,
+                                const calculation::detail::CalculationTarget& target,
+                                const calculation::detail::FixedIonPartition& fixed_ions,
+                                const SlotTable& table, const std::size_t slot_count,
+                                const std::span<const double> references,
+                                const std::span<const double> weights) -> TargetTerms {
     const auto linearized = calculation::detail::with_target_input(
-        selected, molecule, &classification, conformer_index, partition_target,
+        selected, molecule, &classification, target.conformer_index,
+        fixed_ions.point_sources(target.molecule_index, target.conformer_index),
         [&](const methods::CalculationInput& input) {
             return linearize_method(derivatives, input);
         });
@@ -156,18 +158,15 @@ struct TargetTerms {
     }
 
     // Active atoms are rows at their source positions; fixed ions have their own rows.
-    const auto row_of = [partition_target](const std::size_t atom) {
-        return partition_target == nullptr ? atom : partition_target->active_atom_indices[atom];
+    const auto row_of = [&](const std::size_t atom) {
+        return fixed_ions.supplied_atom(target.molecule_index, atom);
     };
     auto result = TargetTerms{};
     result.charges.assign(references.size(), 0.0);
     for (std::size_t atom = 0; atom < atom_count; ++atom) {
         result.charges[row_of(atom)] = active[atom];
     }
-    const auto sources =
-        partition_target == nullptr
-            ? std::span<const calculation::FixedAtomCharge>{}
-            : std::span<const calculation::FixedAtomCharge>{partition_target->sources};
+    const auto sources = fixed_ions.ions(target.molecule_index);
     for (const auto& source : sources) {
         result.charges[source.atom_index] = source.charge;
     }
@@ -304,11 +303,8 @@ auto normal_equations(const calculation::ExecutionPlan& plan,
     }
 
     const auto& molecules = AssessmentAccess::molecules(plan);
-    const auto* partition = AssessmentAccess::partition(plan);
-    methods::detail::validate_selected_candidate(selected, molecules, partition != nullptr);
-    if (partition != nullptr) {
-        calculation::detail::validate_partition_active_molecules(molecules, *partition);
-    }
+    const auto& fixed_ions = AssessmentAccess::fixed_ions(plan);
+    methods::detail::validate_selected_candidate(selected, molecules, !fixed_ions.empty());
     methods::detail::validate_coordinate_targets(selected, molecules);
 
     // Each target's rows follow the previous target's.
@@ -316,12 +312,9 @@ auto normal_equations(const calculation::ExecutionPlan& plan,
         calculation::detail::make_calculation_targets(molecules, requirements.coordinates);
     auto offsets = std::vector<std::size_t>{0};
     for (const auto& target : targets) {
-        const auto rows =
-            partition == nullptr
-                ? molecules[target.molecule_index].molecule().atom_count()
-                : partition->targets.at(target.molecule_index).active_atom_indices.size() +
-                      partition->targets.at(target.molecule_index).sources.size();
-        offsets.push_back(offsets.back() + rows);
+        offsets.push_back(
+            offsets.back() +
+            AssessmentAccess::source_molecules(plan)[target.molecule_index].atom_count());
     }
     check_rows(references, offsets.back(), "references");
     check_rows(weights, offsets.back(), "weights");
@@ -346,12 +339,11 @@ auto normal_equations(const calculation::ExecutionPlan& plan,
             const auto& molecule = molecules[target.molecule_index];
             const auto rows = offsets[target_index + 1] - offsets[target_index];
             try {
-                terms[index] = target_terms(
-                    selected, *derivatives, molecule,
-                    selected.classifications[target.molecule_index], target.conformer_index,
-                    partition == nullptr ? nullptr : &partition->targets.at(target.molecule_index),
-                    table, slot_count, references.subspan(offsets[target_index], rows),
-                    weights.subspan(offsets[target_index], rows));
+                terms[index] = target_terms(selected, *derivatives, molecule,
+                                            selected.classifications[target.molecule_index], target,
+                                            fixed_ions, table, slot_count,
+                                            references.subspan(offsets[target_index], rows),
+                                            weights.subspan(offsets[target_index], rows));
             } catch (const methods::MethodFailure& error) {
                 throw calculation::detail::target_failure(target, error);
             } catch (const NonFiniteNormalEquations& error) {

@@ -8,10 +8,17 @@
 
 #include <gemmi/gz.hpp>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstddef>
+#include <filesystem>
 #include <fstream>
+#include <ios>
+#include <istream>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <system_error>
 #include <unordered_set>
 #include <utility>

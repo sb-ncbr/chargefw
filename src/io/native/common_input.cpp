@@ -8,8 +8,12 @@
 #include <gemmi/atof.hpp>
 
 #include <charconv>
-#include <stdexcept>
+#include <cstddef>
+#include <istream>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace chargefw::io::native::common_input {

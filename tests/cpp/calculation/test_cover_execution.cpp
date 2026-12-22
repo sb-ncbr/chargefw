@@ -1,6 +1,6 @@
 #include "support/test_methods.h"
 
-#include "calculation/cover_execution.h"
+#include "calculation/target_execution.h"
 
 #include <chargefw/calculation/execution_policy.h>
 #include <chargefw/charges/atomic_charges.h>
@@ -32,10 +32,7 @@ namespace methods = chargefw::methods;
 namespace {
 
 auto cover_requirements() -> methods::MethodRequirements {
-    return {.coordinates = true,
-            .resources = {.supports_cover = true,
-                          .reduced_charge_policy =
-                              methods::ReducedChargePolicy::uniform_target_global}};
+    return {.coordinates = true, .resources = {.supports_cover = true}};
 }
 
 class FragmentSizeMethod final : public chargefw::test::StubMethod {
@@ -86,10 +83,10 @@ TEST_CASE("cover execution produces fragment-size-dependent charges",
     {
         const FragmentSizeMethod method;
         const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
-        const auto serial = calculation::calculate_cover_charges(
-            selected, prepared, policy, 1, calculation::default_calculation_observer());
-        const auto parallel = calculation::calculate_cover_charges(
-            selected, prepared, policy, 0, calculation::default_calculation_observer());
+        const auto serial =
+            calculation::detail::calculate_targets(selected, prepared, {}, policy, 1);
+        const auto parallel =
+            calculation::detail::calculate_targets(selected, prepared, {}, policy, 0);
 
         CHECK(method.calls.load() == 6);
         REQUIRE(serial.size() == 1);
@@ -111,10 +108,9 @@ TEST_CASE("cover execution produces fragment-size-dependent charges",
         const features::PreparedMoleculeCollection charged_prepared{charged_collection};
         const TargetChargeMethod method;
         const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
-        const auto corrected = calculation::calculate_cover_charges(
-            selected, charged_prepared,
-            calculation::ExecutionPolicy{calculation::ExecutionMode::cover, 8.0}, 1,
-            calculation::default_calculation_observer());
+        const auto corrected = calculation::detail::calculate_targets(
+            selected, charged_prepared, {},
+            calculation::ExecutionPolicy{calculation::ExecutionMode::cover, 8.0}, 1);
 
         const auto& values = corrected.assignment(0).charges;
         for (std::size_t atom_index = 0; atom_index < values.size(); ++atom_index) {

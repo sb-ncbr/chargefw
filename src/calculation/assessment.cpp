@@ -2,7 +2,7 @@
 
 #include "assessment_state.h"
 #include "execution_assessment.h"
-#include "fixed_charge_partition.h"
+#include "fixed_ion_partition.h"
 #include "input_checks.h"
 
 #include <chargefw/calculation/request_error.h>
@@ -17,6 +17,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -169,47 +172,26 @@ auto retain_requested_parameter_set(AssessmentRequest& request) -> void {
                   });
 }
 
-[[nodiscard]] auto remap_fixed_ion_issue(methods::PrerequisiteIssue issue,
-                                         const detail::FixedChargePartition& partition,
-                                         const core::MoleculeCollection& original_molecules)
+// The issue in terms of the supplied molecules, whose atom numbering the user knows.
+[[nodiscard]] auto in_supplied_molecule(methods::PrerequisiteIssue issue,
+                                        const detail::AssessmentState& state)
     -> methods::PrerequisiteIssue {
-    if (!issue.molecule_index.has_value()) {
+    if (state.fixed_ions.empty() || !issue.molecule_index.has_value()) {
         return issue;
     }
-
-    const auto molecule_index = *issue.molecule_index;
-    const auto& target = partition.targets.at(molecule_index);
-    const auto& original_molecule = original_molecules[molecule_index];
-
-    auto& location = issue.location;
-    if (location.atom_index.has_value()) {
-        location.atom_index = target.active_atom_indices.at(*location.atom_index);
-    }
-    if (location.other_atom_index.has_value()) {
-        location.other_atom_index = target.active_atom_indices.at(*location.other_atom_index);
-    }
-    if (location.bond_index.has_value()) {
-        location.bond_index = target.active_bond_indices.at(*location.bond_index);
-    }
-    // Active indices are in the order of the original ones, so the lists stay sorted.
-    for (auto& atom_index : location.atom_indices) {
-        atom_index = target.active_atom_indices.at(atom_index);
-    }
-    for (auto& bond_index : location.bond_indices) {
-        bond_index = target.active_bond_indices.at(bond_index);
-    }
-
-    // Described again in the original molecule, whose atom numbering the user knows.
-    if (issue.kind == methods::PrerequisiteIssueKind::parameter_classification_failed) {
-        if (!location.atom_indices.empty()) {
-            issue.message = methods::detail::missing_atom_parameters_message(original_molecule,
-                                                                             location.atom_indices);
-        } else if (!location.bond_indices.empty()) {
-            issue.message = methods::detail::missing_bond_parameters_message(original_molecule,
-                                                                             location.bond_indices);
+    const auto& molecule = state.molecules[*issue.molecule_index];
+    issue.location =
+        state.fixed_ions.supplied_location(*issue.molecule_index, std::move(issue.location));
+    if (issue.kind == methods::PrerequisiteIssueKind::invalid_geometry) {
+        issue.message = methods::detail::invalid_geometry_message(molecule, issue.location);
+    } else if (issue.kind == methods::PrerequisiteIssueKind::parameter_classification_failed) {
+        if (!issue.location.atom_indices.empty()) {
+            issue.message = methods::detail::missing_atom_parameters_message(
+                molecule, issue.location.atom_indices);
+        } else if (!issue.location.bond_indices.empty()) {
+            issue.message = methods::detail::missing_bond_parameters_message(
+                molecule, issue.location.bond_indices);
         }
-    } else if (issue.kind == methods::PrerequisiteIssueKind::invalid_geometry) {
-        issue.message = methods::detail::invalid_geometry_message(original_molecule, location);
     }
     return issue;
 }
@@ -289,8 +271,7 @@ auto AssessmentResult::assess_prepared(
     auto applicable_methods = std::vector<const methods::Method*>{};
     applicable_methods.reserve(selected_methods.size());
     for (const auto* method : selected_methods) {
-        if (state->fixed_charge_partition != nullptr &&
-            !method->requirements().supports_fixed_point_sources) {
+        if (!state->fixed_ions.empty() && !method->requirements().supports_fixed_point_sources) {
             rejections.push_back(Rejection{
                 .method_id = std::string{method->id()},
                 .parameter_set_id = std::nullopt,
@@ -315,10 +296,7 @@ auto AssessmentResult::assess_prepared(
         auto issues = std::vector<RejectionIssue>{};
         issues.reserve(candidate.issues.size());
         for (const auto& issue : candidate.issues) {
-            issues.emplace_back(
-                state->fixed_charge_partition != nullptr
-                    ? remap_fixed_ion_issue(issue, *state->fixed_charge_partition, state->molecules)
-                    : issue);
+            issues.emplace_back(in_supplied_molecule(issue, *state));
         }
         rejections.push_back(Rejection{
             .method_id = std::string{applicable_methods[candidate.method_index]->id()},
@@ -420,11 +398,8 @@ auto AssessmentResult::default_plan() const& noexcept -> const ExecutionPlan* {
 
 auto AssessmentResult::assess_owned(AssessmentRequest request) -> AssessmentResult {
     const auto started = std::chrono::steady_clock::now();
-    auto fixed_charge_partition = std::unique_ptr<detail::FixedChargePartition>{};
-    if (request.fixed_ions.has_value() && !request.fixed_ions->sources.empty()) {
-        fixed_charge_partition = std::make_unique<detail::FixedChargePartition>(
-            detail::make_fixed_charge_partition(request.molecules, *request.fixed_ions));
-    }
+    auto fixed_ions =
+        detail::FixedIonPartition{request.molecules, request.fixed_ions.value_or(FixedIons{})};
     validate_assessment_method_options(request);
     validate_unique_parameter_set_ids(request);
     validate_resource_policy(request.resource_policy);
@@ -435,9 +410,8 @@ auto AssessmentResult::assess_owned(AssessmentRequest request) -> AssessmentResu
     const auto resource_policy = request.resource_policy;
     retain_requested_parameter_set(request);
     auto method_options = std::move(request.method_options);
-    const auto state = std::make_shared<detail::AssessmentState>(std::move(request.molecules),
-                                                                 std::move(request.parameter_sets),
-                                                                 std::move(fixed_charge_partition));
+    const auto state = std::make_shared<detail::AssessmentState>(
+        std::move(request.molecules), std::move(request.parameter_sets), std::move(fixed_ions));
     state->input_warnings = detail::find_input_issues(state->molecules);
     auto plans = assess_prepared(state, selected_methods, classification_options, resource_policy,
                                  method_options, execution_selection);

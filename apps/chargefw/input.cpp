@@ -1,6 +1,7 @@
 #include "cli_support.h"
 
 #include "io/fixed_ions.h"
+#include "io/read_records.h"
 
 #include <chargefw/io/component_dictionary.h>
 #include <chargefw/io/parse_error.h>
@@ -13,18 +14,23 @@
 #include <cctype>
 #include <charconv>
 #include <cstddef>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <ios>
 #include <istream>
+#include <map>
 #include <memory>
 #include <optional>
-#include <ranges>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
-#include <variant>
+#include <vector>
 
 namespace chargefw::cli {
 namespace {
@@ -37,24 +43,23 @@ namespace {
     return extension;
 }
 
-template <typename Reader>
-auto read_collection(Reader& reader, const std::string& input_path) -> ImportedCollection {
-    std::vector<core::Molecule> molecules;
-    std::vector<io::ImportedMoleculeRecord> records;
-
-    while (auto record = reader.next()) {
-        auto imported = std::move(*record);
-        molecules.push_back(imported.molecule);
-        records.push_back(std::move(imported));
+// The format that the file name gives, before a final .gz.
+[[nodiscard]] auto source_format(const std::string& path) -> io::MolecularSourceFormat {
+    using Format = io::MolecularSourceFormat;
+    static const auto formats = std::map<std::string_view, Format>{
+        {".sdf", Format::sdf},    {".mol", Format::mol},
+        {".mol2", Format::mol2},  {".json", Format::molecule_json},
+        {".pdb", Format::pdb},    {".cif", Format::mmcif},
+        {".mmcif", Format::mmcif}};
+    const auto extension = lowercase_extension(uncompressed_path(path));
+    const auto found = formats.find(extension);
+    if (found == formats.end()) {
+        throw std::runtime_error{
+            "Unsupported input file type: " + extension +
+            ". Supported types: .sdf, .mol, .mol2, .json, .pdb, .cif, .mmcif, each "
+            "optionally followed by .gz"};
     }
-
-    if (molecules.empty()) {
-        throw std::runtime_error{"No molecules found in input file: " + input_path};
-    }
-
-    return ImportedCollection{.molecules =
-                                  core::MoleculeCollection{std::move(molecules), input_path},
-                              .records = std::move(records)};
+    return found->second;
 }
 
 [[nodiscard]] auto parse_atom_threshold(const std::string& value, const std::string_view name)
@@ -161,12 +166,8 @@ auto with_refused_line(const io::ParseError& error, std::istream& input) -> std:
     return message;
 }
 
-auto read_collection(std::istream& input, const std::string& input_path,
-                     const io::StructureOptions& structural_options,
-                     bool structural_options_requested) -> ImportedCollection;
-
-auto read_collection(const std::string& input_path, const io::StructureOptions& structural_options,
-                     const bool structural_options_requested) -> ImportedCollection {
+auto read_collection(const std::string& input_path, const io::MolecularSourceFormat format,
+                     const io::StructureOptions& options) -> ImportedCollection {
     // Binary, as the readers take LF and CRLF themselves and some return to an earlier position,
     // which a Windows text stream does not do reliably for a file with LF line endings.
     std::ifstream file{input_path, std::ios::binary};
@@ -184,51 +185,22 @@ auto read_collection(const std::string& input_path, const io::StructureOptions& 
         decompressed.str(std::string{buffer.data(), buffer.size()});
     }
     auto& input = compressed ? static_cast<std::istream&>(decompressed) : file;
+    auto records = std::vector<io::ImportedMoleculeRecord>{};
     try {
-        return read_collection(input, input_path, structural_options, structural_options_requested);
+        records = io::detail::read_records(input, format, input_path, options);
     } catch (const io::ParseError& error) {
         throw std::runtime_error{with_refused_line(error, input)};
     }
-}
-
-auto read_collection(std::istream& input, const std::string& input_path,
-                     const io::StructureOptions& structural_options,
-                     const bool structural_options_requested) -> ImportedCollection {
-    const auto extension = lowercase_extension(uncompressed_path(input_path));
-    if (structural_options_requested && (extension == ".sdf" || extension == ".mol" ||
-                                         extension == ".mol2" || extension == ".json")) {
-        throw std::runtime_error{
-            "Structural input options are only supported for PDB and mmCIF input"};
+    if (records.empty()) {
+        throw std::runtime_error{"No molecules found in input file: " + input_path};
     }
-    if (extension == ".sdf") {
-        io::SdfReader reader{input, input_path};
-        return read_collection(reader, input_path);
+    auto molecules = std::vector<core::Molecule>{};
+    molecules.reserve(records.size());
+    for (const auto& record : records) {
+        molecules.push_back(record.molecule);
     }
-    if (extension == ".mol") {
-        io::MolReader reader{input, input_path};
-        return read_collection(reader, input_path);
-    }
-    if (extension == ".mol2") {
-        io::Mol2Reader reader{input, input_path};
-        return read_collection(reader, input_path);
-    }
-    if (extension == ".json") {
-        io::JsonReader reader{input, input_path, structural_options.conformers};
-        return read_collection(reader, input_path);
-    }
-    if (extension == ".pdb") {
-        io::PdbReader reader{input, input_path, structural_options};
-        return read_collection(reader, input_path);
-    }
-    if (extension == ".cif" || extension == ".mmcif") {
-        io::MmcifReader reader{input, input_path, structural_options};
-        return read_collection(reader, input_path);
-    }
-
-    throw std::runtime_error{
-        "Unsupported input file type: " + extension +
-        ". Supported types: .sdf, .mol, .mol2, .json, .pdb, .cif, .mmcif, each "
-        "optionally followed by .gz"};
+    return {.molecules = core::MoleculeCollection{std::move(molecules), input_path},
+            .records = std::move(records)};
 }
 
 } // namespace
@@ -293,20 +265,22 @@ auto import_input(const InputArguments& arguments) -> ImportedCollection {
         .selection = io::record_selection_from_string(arguments.structural_selection),
         .bonds = io::bond_strategy_from_string(arguments.structural_bonds),
         .conformers = io::conformer_selection_from_string(arguments.conformer_selection)};
-    // The file is opened only where it is used: for PDB or mmCIF input, which read_collection()
-    // refuses the option without, and for the strategies that take bonds from a dictionary.
-    const auto extension = lowercase_extension(uncompressed_path(arguments.path));
-    const auto structural = extension == ".pdb" || extension == ".cif" || extension == ".mmcif";
-    if (arguments.components_option->count() > 0 && structural &&
-        (options.bonds == io::BondStrategy::templates ||
-         options.bonds == io::BondStrategy::hybrid)) {
+    const auto format = source_format(arguments.path);
+    const auto structural =
+        format == io::MolecularSourceFormat::pdb || format == io::MolecularSourceFormat::mmcif;
+    const auto has_components = arguments.components_option->count() > 0;
+    if (!structural && (has_components || arguments.structural_selection_option->count() > 0 ||
+                        arguments.structural_bonds_option->count() > 0)) {
+        throw std::runtime_error{
+            "Structural input options are only supported for PDB and mmCIF input"};
+    }
+    // The dictionary is opened only for the strategies that take bonds from one.
+    if (has_components && (options.bonds == io::BondStrategy::templates ||
+                           options.bonds == io::BondStrategy::hybrid)) {
         options.components = std::make_shared<const io::ComponentDictionary>(
             io::ComponentDictionary::read(arguments.components));
     }
-    return read_collection(arguments.path, options,
-                           arguments.structural_selection_option->count() > 0 ||
-                               arguments.structural_bonds_option->count() > 0 ||
-                               arguments.components_option->count() > 0);
+    return read_collection(arguments.path, format, options);
 }
 
 auto make_request(core::MoleculeCollection molecules, const SelectionArguments& arguments,

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "calculation/assessment_state.h"
-#include "calculation/fixed_charge_partition.h"
+#include "calculation/fixed_ion_partition.h"
 #include "methods/method_applicability.h"
 
 #include <chargefw/calculation/assessment.h>
@@ -23,15 +23,15 @@ struct AssessmentAccess {
         return plan.state_->molecules;
     }
 
-    // The prepared molecules the plan calculates: with fixed ions, the active parts.
+    // The prepared molecules the plan calculates: the supplied ones without their fixed ions.
     [[nodiscard]] static auto molecules(const ExecutionPlan& plan)
         -> const features::PreparedMoleculeCollection& {
         return plan.state_->prepared_molecules;
     }
 
-    // The fixed-ion partition, or nullptr without fixed ions.
-    [[nodiscard]] static auto partition(const ExecutionPlan& plan) -> const FixedChargePartition* {
-        return plan.state_->fixed_charge_partition.get();
+    // Translates between the supplied and the calculated molecules.
+    [[nodiscard]] static auto fixed_ions(const ExecutionPlan& plan) -> const FixedIonPartition& {
+        return plan.state_->fixed_ions;
     }
 
     // The parameter entries matched to the atoms and bonds the plan calculates, one classification

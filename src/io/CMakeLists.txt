@@ -26,6 +26,8 @@ target_sources(chargefw_objects
         fixed_ions.h
         imported_records.h
         output_helpers.h
+        read_records.cpp
+        read_records.h
         record_assignments.h
         gemmi/bonds.cpp
         gemmi/bonds.h

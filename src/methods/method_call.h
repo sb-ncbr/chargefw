@@ -5,6 +5,9 @@
 #include <chargefw/methods/method.h>
 #include <chargefw/methods/method_failure.h>
 
+#include <stdexcept>
+#include <string>
+
 namespace chargefw::methods::detail {
 
 // The failure of a calculation that gave charges that are not finite numbers.
@@ -19,7 +22,13 @@ namespace chargefw::methods::detail {
 [[nodiscard]] inline auto calculate_charges(const Method& method, const CalculationInput& input)
     -> charges::AtomicCharges {
     try {
-        return method.calculate(input);
+        auto charges = method.calculate(input);
+        if (charges.size() != input.molecule().atom_count()) {
+            throw std::logic_error{"method '" + std::string{method.id()} + "' produced " +
+                                   std::to_string(charges.size()) + " charges for " +
+                                   std::to_string(input.molecule().atom_count()) + " atoms"};
+        }
+        return charges;
     } catch (const charges::NonFiniteCharges&) {
         throw non_finite_charges_failure();
     }

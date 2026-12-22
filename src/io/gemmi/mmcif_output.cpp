@@ -38,6 +38,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -215,6 +216,13 @@ struct OutputAssignments {
     }
 }
 
+[[nodiscard]] auto site_mismatch(const std::size_t conformer_index, const std::size_t atom_index)
+    -> OutputError {
+    return {OutputErrorKind::target_mismatch,
+            "Gemmi target site mapping does not match the calculation input", std::nullopt,
+            atom_location(conformer_index, atom_index)};
+}
+
 [[nodiscard]] auto attached_mapping(::gemmi::cif::Block& block,
                                     const ImportedMoleculeRecord& record) -> BlockMapping {
     if (!record.import_metadata.has_value() ||
@@ -254,16 +262,12 @@ struct OutputAssignments {
         for (std::size_t atom_index = 0; atom_index < conformer.sites.size(); ++atom_index) {
             const auto& site = conformer.sites[atom_index];
             if (!site.id.has_value() || site.position >= atom_sites.length()) {
-                throw OutputError{OutputErrorKind::target_mismatch,
-                                  "Gemmi target site mapping does not match the calculation input",
-                                  std::nullopt, atom_location(conformer_index, atom_index)};
+                throw site_mismatch(conformer_index, atom_index);
             }
             const auto row_index = static_cast<int>(site.position);
             auto target_id = ::gemmi::cif::as_string(atom_sites[row_index][0]);
             if (target_id != *site.id || !mapped_ids.insert(target_id).second) {
-                throw OutputError{OutputErrorKind::target_mismatch,
-                                  "Gemmi target site mapping does not match the calculation input",
-                                  std::nullopt, atom_location(conformer_index, atom_index)};
+                throw site_mismatch(conformer_index, atom_index);
             }
             if (!canonical_charge_site_id(target_id)) {
                 throw OutputError{
@@ -275,15 +279,11 @@ struct OutputAssignments {
             // Compared as elements, as the reader reads them: wwPDB files write SE for Se.
             if (::gemmi::Element(::gemmi::cif::as_string(type_symbols[row_index][0]))
                     .atomic_number() != record.molecule.atom(atom_index).atomic_number()) {
-                throw OutputError{OutputErrorKind::target_mismatch,
-                                  "Gemmi target site mapping does not match the calculation input",
-                                  std::nullopt, atom_location(conformer_index, atom_index)};
+                throw site_mismatch(conformer_index, atom_index);
             }
             if (site.structural_labels == nullptr ||
                 gemmi::mmcif_labels::decode_source_labels(target_site) != *site.structural_labels) {
-                throw OutputError{OutputErrorKind::target_mismatch,
-                                  "Gemmi target site mapping does not match the calculation input",
-                                  std::nullopt, atom_location(conformer_index, atom_index)};
+                throw site_mismatch(conformer_index, atom_index);
             }
             if (target_site.has(gemmi::mmcif_labels::model_id_column) &&
                 ::gemmi::cif::as_string(target_site[gemmi::mmcif_labels::model_id_column]) !=
@@ -303,9 +303,7 @@ struct OutputAssignments {
                 ::gemmi::cif::as_number(identity_site[1]) != position.y ||
                 ::gemmi::cif::as_number(identity_site[2]) != position.z ||
                 formal_charge != record.molecule.atom(atom_index).formal_charge()) {
-                throw OutputError{OutputErrorKind::target_mismatch,
-                                  "Gemmi target site mapping does not match the calculation input",
-                                  std::nullopt, atom_location(conformer_index, atom_index)};
+                throw site_mismatch(conformer_index, atom_index);
             }
             ids.push_back(std::move(target_id));
         }
@@ -806,8 +804,6 @@ auto validate_result_output(const ChargeCalculationResult& result) -> void {
 
 using ResultSpan = std::span<const ChargeCalculationResult* const>;
 
-// Several charge sets share one file only when they were calculated for the same molecules and
-// can be told apart; the file records method and parameter set but not options or execution.
 // Results that can be written at all: successful, and with molecules.
 auto require_results(const ResultSpan results) -> void {
     if (results.empty()) {
@@ -829,6 +825,8 @@ auto require_results(const ResultSpan results) -> void {
     }
 }
 
+// Several charge sets share one file only when they were calculated for the same molecules and
+// can be told apart; the file records method and parameter set but not options or execution.
 auto validate_results_output(const ResultSpan results) -> void {
     require_results(results);
     auto charge_sets = std::set<std::pair<std::string, std::optional<std::string>>>{};
@@ -1057,6 +1055,13 @@ auto ensure_dictionary(::gemmi::cif::Block& block) -> void {
     table.append_row({dictionary_name, dictionary_version, dictionary_location});
 }
 
+auto write_document(std::ostream& output, const ::gemmi::cif::Document& document) -> void {
+    ::gemmi::cif::write_cif_to_stream(output, document);
+    if (!output) {
+        throw std::runtime_error{"failed to write mmCIF output"};
+    }
+}
+
 // Adds the charges of validated results to the document and writes it. Record k belongs to the
 // block with coordinates number record_index of k.
 auto write_charged(std::ostream& output, const ResultSpan results, ::gemmi::cif::Document document,
@@ -1095,10 +1100,7 @@ auto write_charged(std::ostream& output, const ResultSpan results, ::gemmi::cif:
             rethrow_for_molecule(index);
         }
     }
-    ::gemmi::cif::write_cif_to_stream(output, document);
-    if (!output) {
-        throw std::runtime_error{"failed to write mmCIF output"};
-    }
+    write_document(output, document);
 }
 
 } // namespace
@@ -1138,10 +1140,7 @@ auto MmcifWriter::write(const ResultSpan results) const -> void {
             rethrow_for_molecule(index);
         }
     }
-    ::gemmi::cif::write_cif_to_stream(*output_, document);
-    if (!*output_) {
-        throw std::runtime_error{"failed to write mmCIF output"};
-    }
+    write_document(*output_, document);
 }
 
 auto MmcifWriter::annotate(const ResultSpan results, const ExistingCharges existing) const -> void {
@@ -1177,10 +1176,7 @@ auto MmcifWriter::annotate(const ResultSpan results, const ExistingCharges exist
         }
         auto converted = gemmi::pdb_conversion::convert(*text, first_inputs.front());
         append_charge_sets(converted.document.blocks.front(), results, 0, converted.atom_site_ids);
-        ::gemmi::cif::write_cif_to_stream(*output_, converted.document);
-        if (!*output_) {
-            throw std::runtime_error{"failed to write mmCIF output"};
-        }
+        write_document(*output_, converted.document);
         return;
     }
     write_charged(*output_, results,

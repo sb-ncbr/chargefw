@@ -2,14 +2,11 @@
 #include <chargefw/io/parse_error.h>
 
 #include "bonds.h"
-#include "io/imported_records.h"
 #include "io/parse_context.h"
 #include "io/text_encoding.h"
 #include "mmcif_labels.h"
 #include "selection.h"
 #include "structure_import.h"
-
-#include <chargefw/core/bond.h>
 
 #include <gemmi/cif.hpp>
 #include <gemmi/mmcif.hpp>
@@ -18,12 +15,14 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
+#include <exception>
 #include <istream>
 #include <iterator>
 #include <limits>
 #include <memory>
 #include <new>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>

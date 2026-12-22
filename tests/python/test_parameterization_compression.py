@@ -115,7 +115,8 @@ def test_compressed_fit_does_not_follow_a_combination_the_data_barely_sees() -> 
     J = np.array([[1.0, 1.0], [0.0, 1e-7]], dtype=np.float64)
 
     def residuals(x: Vector) -> Vector:
-        return J @ x - np.ones(2)
+        predicted: Vector = J @ x
+        return predicted - np.ones(2)
 
     _, x = steps(residuals, lambda x: J, np.zeros(2), compressed=True)
 

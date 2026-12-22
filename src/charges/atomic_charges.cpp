@@ -1,9 +1,11 @@
 #include <chargefw/charges/atomic_charges.h>
 
 #include <cmath>
+#include <cstddef>
 #include <numeric>
-#include <stdexcept>
+#include <span>
 #include <utility>
+#include <vector>
 
 namespace chargefw::charges {
 namespace {

@@ -4,10 +4,13 @@
 #include "core/diagnostic_description.h"
 
 #include <cmath>
+#include <cstddef>
 #include <format>
 #include <limits>
 #include <stdexcept>
-#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace chargefw::calculation {
 
@@ -23,8 +26,7 @@ auto to_string(const ChargeIssueKind value) -> std::string_view {
 namespace detail {
 
 auto find_charge_issues(const core::MoleculeCollection& molecules,
-                        const charges::ChargeSet& charges,
-                        const FixedChargePartition* fixed_charge_partition)
+                        const charges::ChargeSet& charges, const FixedIonPartition& fixed_ions)
     -> std::vector<ChargeIssue> {
     auto result = std::vector<ChargeIssue>{};
     for (const auto& assignment : charges.assignments()) {
@@ -32,10 +34,8 @@ auto find_charge_issues(const core::MoleculeCollection& molecules,
         const auto& molecule = molecules[molecule_index];
         const auto values = assignment.charges.values();
         auto fixed = std::vector<bool>(molecule.atom_count(), false);
-        if (fixed_charge_partition != nullptr) {
-            for (const auto& source : fixed_charge_partition->targets[molecule_index].sources) {
-                fixed[source.atom_index] = true;
-            }
+        for (const auto& ion : fixed_ions.ions(molecule_index)) {
+            fixed[ion.atom_index] = true;
         }
 
         auto atoms = std::vector<std::size_t>{};

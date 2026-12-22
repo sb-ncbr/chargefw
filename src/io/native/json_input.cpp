@@ -8,7 +8,6 @@
 #include <chargefw/core/atom.h>
 #include <chargefw/core/bond.h>
 #include <chargefw/core/conformer.h>
-#include <chargefw/core/molecule.h>
 #include <chargefw/core/position.h>
 
 #include <nlohmann/json.hpp>
@@ -23,7 +22,6 @@
 #include <limits>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>

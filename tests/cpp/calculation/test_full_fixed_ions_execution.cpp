@@ -1,5 +1,5 @@
-#include "calculation/fixed_charge_partition.h"
-#include "calculation/full_execution.h"
+#include "calculation/fixed_ion_partition.h"
+#include "calculation/target_execution.h"
 
 #include "support/test_methods.h"
 #include "support/test_parameters.h"
@@ -64,8 +64,8 @@ class CapturingMethod final : public chargefw::test::StubMethod {
     mutable std::vector<std::vector<methods::FixedPointSource>> observed_sources;
 };
 
-auto make_execution_partition() -> calculation::detail::FixedChargePartition {
-    const auto molecules = core::MoleculeCollection{
+auto make_execution_molecules() -> core::MoleculeCollection {
+    return core::MoleculeCollection{
         std::vector{core::Molecule{std::vector{core::Atom{6, 1}, core::Atom{12, 2}},
                                    {},
                                    {core::Conformer{{{0.0, 0.0, 0.0}, {2.0, 0.0, 0.0}}, "a"},
@@ -75,21 +75,21 @@ auto make_execution_partition() -> calculation::detail::FixedChargePartition {
                                    {},
                                    {core::Conformer{{{5.0, 0.0, 0.0}}, "identity"}},
                                    "unaffected"}}};
-    return calculation::detail::make_fixed_charge_partition(molecules,
-                                                            calculation::FixedIons{{{0, 1, 0.25}}});
 }
 
 } // namespace
 
 TEST_CASE("full execution supplies partition budgets and conformer-local sources",
           "[calculation][fixed-charge-execution]") {
-    const auto partition = make_execution_partition();
-    const features::PreparedMoleculeCollection prepared{partition.active_molecules};
+    const auto original = make_execution_molecules();
+    const auto partition =
+        calculation::detail::FixedIonPartition{original, calculation::FixedIons{{{0, 1, 0.25}}}};
+    const features::PreparedMoleculeCollection prepared{partition.calculated(original)};
     const CapturingMethod method{true};
     const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
 
-    const auto serial = calculation::calculate_full_charges(
-        selected, prepared, 1, calculation::default_calculation_observer(), &partition);
+    const auto serial = calculation::detail::calculate_targets(selected, prepared, partition,
+                                                               calculation::ExecutionPolicy{}, 1);
     REQUIRE(serial.size() == 3);
     CHECK(method.target_charges == std::vector<double>{1.0, 1.0, -1.0});
     REQUIRE(method.observed_sources.size() == 3);
@@ -102,25 +102,18 @@ TEST_CASE("full execution supplies partition budgets and conformer-local sources
     CHECK(serial.assignment(0).charges[0] == 1.0);
 }
 
-TEST_CASE("full execution rejects unsupported fixed ions and mismatched prepared ownership",
+TEST_CASE("full execution rejects unsupported fixed ions",
           "[calculation][fixed-charge-execution]") {
-    const auto partition = make_execution_partition();
-    const features::PreparedMoleculeCollection prepared{partition.active_molecules};
+    const auto original = make_execution_molecules();
+    const auto partition =
+        calculation::detail::FixedIonPartition{original, calculation::FixedIons{{{0, 1, 0.25}}}};
+    const features::PreparedMoleculeCollection prepared{partition.calculated(original)};
     const CapturingMethod unsupported{false};
     const methods::ApplicableMethod unsupported_selected{.method = &unsupported,
                                                          .parameter_set = nullptr};
-    CHECK_THROWS_AS(calculation::calculate_full_charges(unsupported_selected, prepared, 1,
-                                                        calculation::default_calculation_observer(),
-                                                        &partition),
-                    std::invalid_argument);
-
-    const core::MoleculeCollection other_molecules{partition.active_molecules};
-    const features::PreparedMoleculeCollection mismatched{other_molecules};
-    const CapturingMethod supported{true};
-    const methods::ApplicableMethod selected{.method = &supported, .parameter_set = nullptr};
-    CHECK_THROWS_AS(calculation::calculate_full_charges(selected, mismatched, 1,
-                                                        calculation::default_calculation_observer(),
-                                                        &partition),
+    CHECK_THROWS_AS(calculation::detail::calculate_targets(unsupported_selected, prepared,
+                                                           partition,
+                                                           calculation::ExecutionPolicy{}, 1),
                     std::invalid_argument);
 }
 
@@ -131,8 +124,8 @@ TEST_CASE("full execution keeps ordinary no-partition behavior",
     const features::PreparedMoleculeCollection prepared{molecules};
     const CapturingMethod method{false};
     const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
-    const auto result = calculation::calculate_full_charges(
-        selected, prepared, 1, calculation::default_calculation_observer());
+    const auto result = calculation::detail::calculate_targets(selected, prepared, {},
+                                                               calculation::ExecutionPolicy{}, 1);
     REQUIRE(result.size() == 1);
     CHECK(method.target_charges == std::vector<double>{3.0});
     REQUIRE(method.observed_sources.size() == 1);
@@ -153,9 +146,9 @@ TEST_CASE("parameterized full EEM uses partition sources and active budgets",
                        {},
                        {core::Conformer{{{8.0, 0.0, 0.0}}, "unaffected"}},
                        "unaffected"}}};
-    const auto partition = calculation::detail::make_fixed_charge_partition(
-        original, calculation::FixedIons{{{0, 2, 0.4}}});
-    const features::PreparedMoleculeCollection prepared{partition.active_molecules};
+    const auto partition =
+        calculation::detail::FixedIonPartition{original, calculation::FixedIons{{{0, 2, 0.4}}}};
+    const features::PreparedMoleculeCollection prepared{partition.calculated(original)};
     const auto parameter_set = chargefw::test::make_eem_ho_parameters(kappa);
     const auto* eem = methods::method_registry().find("eem");
     REQUIRE(eem != nullptr);
@@ -180,8 +173,8 @@ TEST_CASE("parameterized full EEM uses partition sources and active budgets",
     const auto second_expected =
         expected_pair(kappa * 0.4 / std::sqrt(17.0), kappa * 0.4 / std::sqrt(5.0));
 
-    const auto serial = calculation::calculate_full_charges(
-        selected, prepared, 1, calculation::default_calculation_observer(), &partition);
+    const auto serial = calculation::detail::calculate_targets(selected, prepared, partition,
+                                                               calculation::ExecutionPolicy{}, 1);
     REQUIRE(serial.size() == 3);
     for (std::size_t conformer = 0; conformer < 2; ++conformer) {
         const auto& expected = conformer == 0 ? first_expected : second_expected;
@@ -207,9 +200,10 @@ TEST_CASE("SQE family full-execution fixed Mg response decays with distance",
                        {core::Bond{0, 1}},
                        std::move(conformers),
                        "active-pair-and-Mg"}}};
-    const auto partition = calculation::detail::make_fixed_charge_partition(
-        original, calculation::FixedIons{{{0, 2, mg_charge}}});
-    const features::PreparedMoleculeCollection prepared{partition.active_molecules};
+    const auto partition = calculation::detail::FixedIonPartition{
+        original, calculation::FixedIons{{{0, 2, mg_charge}}}};
+    const features::PreparedMoleculeCollection prepared{partition.calculated(original)};
+    const auto active_charge = core::total_formal_charge(partition.calculated(original)[0]);
 
     for (const auto method_id : {"sqe", "sqeq0", "sqeqp"}) {
         CAPTURE(method_id);
@@ -226,9 +220,10 @@ TEST_CASE("SQE family full-execution fixed Mg response decays with distance",
                 chargefw::parameters::BondParameterClassification{{0}}}}};
         const auto& observer = calculation::default_calculation_observer();
         // The ion-free reference reuses exactly the same prepared active geometry and charge.
-        const auto ion_free = calculation::calculate_full_charges(selected, prepared, 1, observer);
-        const auto full =
-            calculation::calculate_full_charges(selected, prepared, 1, observer, &partition);
+        const auto ion_free = calculation::detail::calculate_targets(
+            selected, prepared, {}, calculation::ExecutionPolicy{}, 1, observer);
+        const auto full = calculation::detail::calculate_targets(
+            selected, prepared, partition, calculation::ExecutionPolicy{}, 1, observer);
         REQUIRE(ion_free.size() == distances.size());
         REQUIRE(full.size() == distances.size());
         auto previous_response = 1.0;
@@ -240,8 +235,8 @@ TEST_CASE("SQE family full-execution fixed Mg response decays with distance",
             const auto& active = full.assignment(conformer).charges;
             REQUIRE(active.size() == 2);
             REQUIRE(reference.size() == active.size());
-            CHECK(std::abs(reference.total() - partition.targets[0].active_charge) < 1e-12);
-            CHECK(std::abs(active.total() - partition.targets[0].active_charge) < 1e-12);
+            CHECK(std::abs(reference.total() - active_charge) < 1e-12);
+            CHECK(std::abs(active.total() - active_charge) < 1e-12);
             auto squared_response = 0.0;
             for (std::size_t atom = 0; atom < active.size(); ++atom) {
                 const auto difference = active[atom] - reference[atom];

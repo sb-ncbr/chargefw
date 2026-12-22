@@ -10,7 +10,7 @@
 #include <Eigen/Core>
 
 #include <cstddef>
-#include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace chargefw::methods::builtin {

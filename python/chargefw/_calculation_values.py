@@ -8,7 +8,11 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
 from ._arrays import as_integer
-from ._calculation_options import FixedAtomCharge, RequestedCalculation
+from ._calculation_options import (
+    FixedAtomCharge,
+    RequestedCalculation,
+    _normalized_nonnegative_integer,
+)
 from ._chargefw import calculation as _native_calculation
 from ._charges import ChargeAssignment
 from ._core import Molecule, MoleculeCollection
@@ -215,7 +219,7 @@ def _observer_adapter(
 
 
 def _normalized_threads(threads: int | None) -> int | None:
-    return None if threads is None else RequestedCalculation(threads=threads).threads
+    return None if threads is None else _normalized_nonnegative_integer(threads, "threads")
 
 
 class CalculationSettings:

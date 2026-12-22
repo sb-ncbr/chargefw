@@ -5,9 +5,11 @@
 
 #include <chargefw/features/prepared_molecule.h>
 
+#include <cstddef>
 #include <exception>
+#include <span>
 #include <stdexcept>
-#include <string>
+#include <string_view>
 #include <utility>
 
 namespace chargefw::methods {
