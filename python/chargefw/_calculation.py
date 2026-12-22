@@ -343,30 +343,32 @@ def assess(
     collection = _as_collection(molecules)
     native_catalog, catalog = _parameter_catalogs(requested.parameter_set)
     native = _native_calculation._make_assessment(
-        collection._native_molecules,
-        tuple(getattr(molecule, "_native_input_metadata", None) for molecule in collection),
-        tuple(
-            (
-                molecule.source_name,
-                molecule.record_index,
-                molecule.record_id,
-            )
+        molecules=collection._native_molecules,
+        input_metadata=[
+            getattr(molecule, "_native_input_metadata", None) for molecule in collection
+        ],
+        identities=[
+            (molecule.source_name, molecule.record_index, molecule.record_id)
             for molecule in collection
+        ],
+        caller_atom_ids=[molecule._caller_atom_ids for molecule in collection],
+        molecule_collection_name=collection.name,
+        catalog=native_catalog,
+        method_id=None if requested.method is None else requested.method.id,
+        parameter_set_id=None if requested.parameter_set is None else requested.parameter_set.id,
+        method_scope=requested.method_scope,
+        method_options=dict(requested.method_options),
+        parameter_matching=requested.parameter_matching,
+        execution=requested.execution,
+        radius=requested.radius,
+        cutoff_threshold=(
+            None if requested.cutoff_threshold == "unlimited" else requested.cutoff_threshold
         ),
-        tuple(molecule._caller_atom_ids for molecule in collection),
-        collection.name,
-        native_catalog,
-        None if requested.method is None else requested.method.id,
-        None if requested.parameter_set is None else requested.parameter_set.id,
-        requested.method_scope,
-        dict(requested.method_options),
-        requested.parameter_matching,
-        requested.execution,
-        requested.radius,
-        None if requested.cutoff_threshold == "unlimited" else requested.cutoff_threshold,
-        None if requested.cover_threshold == "unlimited" else requested.cover_threshold,
-        requested.threads,
-        requested.fixed_ions,
+        cover_threshold=(
+            None if requested.cover_threshold == "unlimited" else requested.cover_threshold
+        ),
+        max_threads=requested.threads,
+        fixed_ions=requested.fixed_ions,
     )
     return Assessment._create(native, collection, requested, catalog)
 
