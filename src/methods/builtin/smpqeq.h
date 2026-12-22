@@ -2,6 +2,8 @@
 
 #include <chargefw/methods/method.h>
 
+#include <span>
+
 namespace chargefw::methods::builtin {
 
 class SMPQEqMethod final : public Method {

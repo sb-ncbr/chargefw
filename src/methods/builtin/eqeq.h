@@ -2,6 +2,7 @@
 
 #include <chargefw/methods/method.h>
 
+#include <span>
 #include <string_view>
 #include <vector>
 
