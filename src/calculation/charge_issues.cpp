@@ -4,9 +4,13 @@
 #include "core/diagnostic_description.h"
 
 #include <cmath>
+#include <cstddef>
 #include <format>
 #include <limits>
 #include <stdexcept>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace chargefw::calculation {
 

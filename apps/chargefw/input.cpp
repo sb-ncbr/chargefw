@@ -14,17 +14,23 @@
 #include <cctype>
 #include <charconv>
 #include <cstddef>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <ios>
 #include <istream>
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
+#include <vector>
 
 namespace chargefw::cli {
 namespace {

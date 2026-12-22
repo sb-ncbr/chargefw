@@ -1,6 +1,7 @@
 #include "core/elements.h"
 
 #include <array>
+#include <span>
 
 namespace chargefw::core::detail {
 namespace {

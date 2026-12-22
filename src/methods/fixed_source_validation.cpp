@@ -1,8 +1,10 @@
 #include "fixed_source_validation.h"
 
 #include <cmath>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace chargefw::methods::detail {
 

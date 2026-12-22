@@ -7,8 +7,11 @@
 #include <chargefw/io/pdb_input.h>
 #include <chargefw/io/sdf_input.h>
 
+#include <istream>
 #include <stdexcept>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace chargefw::io::detail {
 namespace {

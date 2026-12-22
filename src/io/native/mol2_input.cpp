@@ -11,6 +11,8 @@
 #include <chargefw/io/parse_error.h>
 
 #include <cstddef>
+#include <istream>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <string>

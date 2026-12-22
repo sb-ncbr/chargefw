@@ -6,6 +6,7 @@
 #include <chargefw/methods/calculation_input.h>
 #include <chargefw/methods/method_options.h>
 
+#include <span>
 #include <stdexcept>
 
 namespace chargefw::methods {

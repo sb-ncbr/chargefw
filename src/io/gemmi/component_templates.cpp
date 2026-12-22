@@ -2,6 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string_view>
 
 namespace chargefw::io::gemmi::component_templates {
 namespace {

@@ -1,5 +1,7 @@
 #include <chargefw/features/topology_features.h>
 
+#include <cstddef>
+#include <span>
 #include <stdexcept>
 
 namespace chargefw::features {

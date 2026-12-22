@@ -4,9 +4,12 @@
 
 #include <algorithm>
 #include <iterator>
+#include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace chargefw::methods {
 namespace {

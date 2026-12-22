@@ -2,6 +2,8 @@
 #include <chargefw/charges/atomic_charges.h>
 #include <chargefw/methods/calculation_input.h>
 
+#include <vector>
+
 namespace chargefw::methods::builtin {
 auto DummyMethod::calculate(const CalculationInput& input) const -> charges::AtomicCharges {
     return charges::AtomicCharges{std::vector(input.molecule().atom_count(), 0.0)};

@@ -8,6 +8,7 @@
 #include <nanobind/stl/variant.h>
 
 #include <string>
+#include <utility>
 
 namespace nb = nanobind;
 

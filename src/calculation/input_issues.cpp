@@ -6,8 +6,12 @@
 #include <chargefw/features/prepared_molecule.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <format>
+#include <span>
 #include <stdexcept>
+#include <string_view>
+#include <vector>
 
 namespace chargefw::calculation {
 

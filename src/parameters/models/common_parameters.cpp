@@ -2,7 +2,10 @@
 
 #include "parameters/parameter_helpers.h"
 
+#include <cstddef>
+#include <span>
 #include <utility>
+#include <vector>
 
 namespace chargefw::parameters {
 

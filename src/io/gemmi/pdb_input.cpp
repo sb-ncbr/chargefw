@@ -13,12 +13,14 @@
 #include <gemmi/polyheur.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <istream>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>

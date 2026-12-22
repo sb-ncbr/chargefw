@@ -1,6 +1,11 @@
 #include <chargefw/core/molecule_collection.h>
 
+#include <cstddef>
+#include <span>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace chargefw::core {
 

@@ -4,6 +4,8 @@
 
 #include <istream>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace chargefw::io {

@@ -1,7 +1,9 @@
 #include <chargefw/core/bond.h>
 
+#include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace chargefw::core {
 namespace {

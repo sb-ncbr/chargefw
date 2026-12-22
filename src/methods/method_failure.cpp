@@ -1,5 +1,9 @@
 #include <chargefw/methods/method_failure.h>
 
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
 namespace chargefw::methods {
 
 auto to_string(const FailureKind value) -> std::string_view {

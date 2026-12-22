@@ -3,8 +3,10 @@
 #include <chargefw/calculation/request_error.h>
 
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace chargefw::calculation {
 namespace {

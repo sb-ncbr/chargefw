@@ -2,10 +2,15 @@
 
 #include <algorithm>
 #include <chargefw/io/parse_error.h>
+#include <cstddef>
 #include <iterator>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace chargefw::io::gemmi::selection {
 namespace {

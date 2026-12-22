@@ -11,6 +11,7 @@
 #include <chargefw/methods/method.h>
 #include <chargefw/parameters/classification/parameter_classification.h>
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <stdexcept>

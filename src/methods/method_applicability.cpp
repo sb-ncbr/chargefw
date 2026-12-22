@@ -4,7 +4,9 @@
 #include <chargefw/methods/method.h>
 #include <chargefw/methods/parameter_prerequisites.h>
 
+#include <cstddef>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
