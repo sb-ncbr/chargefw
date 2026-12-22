@@ -54,8 +54,7 @@ auto find_input_issues(const core::MoleculeCollection& molecules) -> std::vector
 auto add_close_atom_issues(const std::span<const InputIssue> assessment_warnings,
                            const core::MoleculeCollection& molecules,
                            const features::PreparedMoleculeCollection& prepared,
-                           const FixedChargePartition* fixed_charge_partition)
-    -> std::vector<InputIssue> {
+                           const FixedIonPartition& fixed_ions) -> std::vector<InputIssue> {
     auto result = std::vector<InputIssue>{};
     auto next_warning = assessment_warnings.begin();
     for (std::size_t index = 0; index < molecules.size(); ++index) {
@@ -64,9 +63,7 @@ auto add_close_atom_issues(const std::span<const InputIssue> assessment_warnings
             result.push_back(*next_warning);
         }
         const auto& molecule = molecules[index];
-        // Without fixed ions, the active part is a copy with the same atom indices.
-        const auto searched_anew = fixed_charge_partition != nullptr &&
-                                   !fixed_charge_partition->targets[index].sources.empty();
+        const auto searched_anew = !fixed_ions.ions(index).empty();
         for (std::size_t conformer = 0; conformer < molecule.conformer_count(); ++conformer) {
             const auto close =
                 searched_anew

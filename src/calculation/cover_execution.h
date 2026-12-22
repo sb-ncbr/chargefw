@@ -1,5 +1,6 @@
 #pragma once
 
+#include "calculation/fixed_ion_partition.h"
 #include "methods/method_applicability.h"
 
 #include <chargefw/calculation/execution_policy.h>
@@ -11,16 +12,15 @@
 
 namespace chargefw::calculation {
 namespace detail {
-struct FixedChargePartition;
-
 // Radius within which a cover pivot retains atoms during cover execution.
 inline constexpr double cover_retained_radius = 3.0;
 } // namespace detail
 
-[[nodiscard]] auto calculate_cover_charges(
-    const methods::ApplicableMethod& selected,
-    const features::PreparedMoleculeCollection& molecules, const ExecutionPolicy& policy,
-    std::size_t max_threads, const CalculationObserver& observer,
-    const detail::FixedChargePartition* fixed_charge_partition = nullptr) -> charges::ChargeSet;
+[[nodiscard]] auto calculate_cover_charges(const methods::ApplicableMethod& selected,
+                                           const features::PreparedMoleculeCollection& molecules,
+                                           const ExecutionPolicy& policy, std::size_t max_threads,
+                                           const CalculationObserver& observer,
+                                           const detail::FixedIonPartition& fixed_ions = {})
+    -> charges::ChargeSet;
 
 } // namespace chargefw::calculation

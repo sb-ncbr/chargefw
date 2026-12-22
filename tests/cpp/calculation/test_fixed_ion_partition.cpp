@@ -8,7 +8,7 @@
 #include <chargefw/core/molecule.h>
 #include <chargefw/core/molecule_collection.h>
 
-#include "calculation/fixed_charge_partition.h"
+#include "calculation/fixed_ion_partition.h"
 
 #include <snitch/snitch.hpp>
 
@@ -84,73 +84,71 @@ auto make_active_charge_set() -> chargefw::charges::ChargeSet {
 
 } // namespace
 
-TEST_CASE("fixed-charge partition preserves original ordering and owned mappings",
-          "[calculation][fixed-charge-partition]") {
+TEST_CASE("fixed-ion partition preserves original ordering and owned mappings",
+          "[calculation][fixed-ion-partition]") {
     const auto input = make_partition_input({{3, 3, -0.25}, {1, 2, 0.5}, {3, 0, 0.75}});
     const auto partition =
-        calculation::detail::make_fixed_charge_partition(input.molecules, input.fixed_ions);
+        calculation::detail::FixedIonPartition{input.molecules, input.fixed_ions};
 
     struct ExpectedTarget {
         std::vector<std::size_t> active_atoms;
-        std::vector<std::size_t> active_bonds;
         // Sources sorted by original atom index: (atom index, charge).
         std::vector<std::pair<std::size_t, double>> sources;
     };
-    const auto expected = std::vector<ExpectedTarget>{
-        {.active_atoms = {0, 1}, .active_bonds = {0}},
-        {.active_atoms = {0, 1, 3}, .active_bonds = {0, 1}, .sources = {{2, 0.5}}},
-        {.active_atoms = {0}},
-        {.active_atoms = {1, 2}, .active_bonds = {0}, .sources = {{0, 0.75}, {3, -0.25}}}};
+    const auto expected =
+        std::vector<ExpectedTarget>{{.active_atoms = {0, 1}},
+                                    {.active_atoms = {0, 1, 3}, .sources = {{2, 0.5}}},
+                                    {.active_atoms = {0}},
+                                    {.active_atoms = {1, 2}, .sources = {{0, 0.75}, {3, -0.25}}}};
 
-    CHECK(partition.active_molecules.name() == "named-collection");
-    REQUIRE(partition.active_molecules.size() == expected.size());
-    REQUIRE(partition.targets.size() == expected.size());
+    const auto& calculated = partition.calculated(input.molecules);
+    CHECK(calculated.name() == "named-collection");
+    REQUIRE(calculated.size() == expected.size());
     const auto same_position = [](const core::Position& a, const core::Position& b) {
         return a.x == b.x && a.y == b.y && a.z == b.z;
     };
 
     for (std::size_t index = 0; index < expected.size(); ++index) {
         CAPTURE(index);
-        const auto& target = partition.targets[index];
+        const auto& [atoms, sources] = expected[index];
         const auto& original = input.molecules[index];
-        const auto& active = partition.active_molecules[index];
-        CHECK(target.active_atom_indices == expected[index].active_atoms);
-        CHECK(target.active_bond_indices == expected[index].active_bonds);
-        CHECK(target.active_charge == 0.0);
-        CHECK(core::total_formal_charge(active) == target.active_charge);
+        const auto& active = calculated[index];
+        CHECK(core::total_formal_charge(active) == 0.0);
 
-        // Fixed sources keep their original identity and conformer-local positions.
-        REQUIRE(target.sources.size() == expected[index].sources.size());
-        for (std::size_t source = 0; source < target.sources.size(); ++source) {
-            CHECK(target.sources[source].molecule_index == index);
-            CHECK(target.sources[source].atom_index == expected[index].sources[source].first);
-            CHECK(target.sources[source].charge == expected[index].sources[source].second);
+        // Fixed ions keep their original identity and conformer-local positions.
+        const auto ions = partition.ions(index);
+        REQUIRE(ions.size() == sources.size());
+        for (std::size_t source = 0; source < ions.size(); ++source) {
+            CHECK(ions[source].molecule_index == index);
+            CHECK(ions[source].atom_index == sources[source].first);
+            CHECK(ions[source].charge == sources[source].second);
         }
-        REQUIRE(target.source_positions.size() ==
-                (target.sources.empty() ? 0 : original.conformer_count()));
-        for (std::size_t conformer = 0; conformer < target.source_positions.size(); ++conformer) {
-            REQUIRE(target.source_positions[conformer].size() == target.sources.size());
-            for (std::size_t source = 0; source < target.sources.size(); ++source) {
+        for (std::size_t conformer = 0; conformer < original.conformer_count(); ++conformer) {
+            const auto points = partition.point_sources(index, conformer);
+            REQUIRE(points.size() == ions.size());
+            for (std::size_t source = 0; source < ions.size(); ++source) {
+                CHECK(points[source].charge == ions[source].charge);
                 CHECK(same_position(
-                    target.source_positions[conformer][source],
-                    original.conformer(conformer).positions()[target.sources[source].atom_index]));
+                    points[source].position,
+                    original.conformer(conformer).positions()[ions[source].atom_index]));
             }
         }
 
         // Active molecules are the original atoms, bonds, and conformers in active order.
         CHECK(active.name() == original.name());
-        REQUIRE(active.atom_count() == target.active_atom_indices.size());
+        REQUIRE(active.atom_count() == atoms.size());
         for (std::size_t atom = 0; atom < active.atom_count(); ++atom) {
-            const auto& source_atom = original.atom(target.active_atom_indices[atom]);
+            CHECK(partition.supplied_atom(index, atom) == atoms[atom]);
+            const auto& source_atom = original.atom(partition.supplied_atom(index, atom));
             CHECK(active.atom(atom).name() == source_atom.name());
             CHECK(active.atom(atom).formal_charge() == source_atom.formal_charge());
         }
-        REQUIRE(active.bond_count() == target.active_bond_indices.size());
+        REQUIRE(active.bond_count() == original.bond_count());
         for (std::size_t bond = 0; bond < active.bond_count(); ++bond) {
-            const auto& source_bond = original.bond(target.active_bond_indices[bond]);
-            CHECK(target.active_atom_indices[active.bond(bond).first_atom_index()] ==
+            const auto& source_bond = original.bond(bond);
+            CHECK(partition.supplied_atom(index, active.bond(bond).first_atom_index()) ==
                   source_bond.first_atom_index());
-            CHECK(target.active_atom_indices[active.bond(bond).second_atom_index()] ==
+            CHECK(partition.supplied_atom(index, active.bond(bond).second_atom_index()) ==
                   source_bond.second_atom_index());
             CHECK(active.bond(bond).order() == source_bond.order());
         }
@@ -158,74 +156,59 @@ TEST_CASE("fixed-charge partition preserves original ordering and owned mappings
         for (std::size_t conformer = 0; conformer < active.conformer_count(); ++conformer) {
             CHECK(active.conformer(conformer).name() == original.conformer(conformer).name());
             for (std::size_t atom = 0; atom < active.atom_count(); ++atom) {
-                CHECK(same_position(
-                    active.conformer(conformer).positions()[atom],
-                    original.conformer(conformer).positions()[target.active_atom_indices[atom]]));
+                CHECK(same_position(active.conformer(conformer).positions()[atom],
+                                    original.conformer(conformer)
+                                        .positions()[partition.supplied_atom(index, atom)]));
             }
         }
     }
 }
 
-TEST_CASE("fixed-charge partition retains disconnected active components as one target",
-          "[calculation][fixed-charge-partition]") {
+TEST_CASE("fixed-ion partition retains disconnected active components as one target",
+          "[calculation][fixed-ion-partition]") {
     const auto molecules = core::MoleculeCollection{std::vector{core::Molecule{
         std::vector{core::Atom{6, 1}, core::Atom{12, 2}, core::Atom{6, 3}, core::Atom{8, 4}},
         std::vector{core::Bond{3, 2}},
         {core::Conformer{{{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {2.0, 0.0, 0.0}, {3.0, 0.0, 0.0}}}},
         "disconnected-active"}}};
     const auto fixed_ions = calculation::FixedIons{{{0, 1, 0.75}}};
-    const auto partition = calculation::detail::make_fixed_charge_partition(molecules, fixed_ions);
+    const auto partition = calculation::detail::FixedIonPartition{molecules, fixed_ions};
 
-    REQUIRE(partition.active_molecules.size() == 1);
-    REQUIRE(partition.targets.size() == 1);
-    CHECK(partition.targets[0].active_atom_indices == std::vector<std::size_t>{0, 2, 3});
-    CHECK(partition.targets[0].active_charge == 8.0);
-    CHECK(core::total_formal_charge(partition.active_molecules[0]) == 8.0);
-    CHECK(partition.active_molecules[0].atom_count() == 3);
-    REQUIRE(partition.active_molecules[0].bond_count() == 1);
-    CHECK(partition.active_molecules[0].bond(0).first_atom_index() == 2);
-    CHECK(partition.active_molecules[0].bond(0).second_atom_index() == 1);
+    const auto& calculated = partition.calculated(molecules);
+    REQUIRE(calculated.size() == 1);
+    CHECK(partition.supplied_atom(0, 0) == 0);
+    CHECK(partition.supplied_atom(0, 1) == 2);
+    CHECK(partition.supplied_atom(0, 2) == 3);
+    CHECK(core::total_formal_charge(calculated[0]) == 8.0);
+    CHECK(calculated[0].atom_count() == 3);
+    REQUIRE(calculated[0].bond_count() == 1);
+    CHECK(calculated[0].bond(0).first_atom_index() == 2);
+    CHECK(calculated[0].bond(0).second_atom_index() == 1);
 }
 
-TEST_CASE("empty fixed-charge partition is an identity copy",
-          "[calculation][fixed-charge-partition]") {
-    auto input = make_partition_input({});
+TEST_CASE("without fixed ions the supplied molecules are calculated and nothing is translated",
+          "[calculation][fixed-ion-partition]") {
+    const auto input = make_partition_input({});
     const auto partition =
-        calculation::detail::make_fixed_charge_partition(input.molecules, input.fixed_ions);
+        calculation::detail::FixedIonPartition{input.molecules, input.fixed_ions};
 
-    REQUIRE(partition.active_molecules.size() == input.molecules.size());
-    REQUIRE(partition.targets.size() == input.molecules.size());
-    for (std::size_t index = 0; index < input.molecules.size(); ++index) {
-        CHECK(partition.targets[index].sources.empty());
-        CHECK(partition.targets[index].source_positions.empty());
-        CHECK(partition.targets[index].active_charge ==
-              core::total_formal_charge(input.molecules[index]));
-        CHECK(partition.targets[index].active_atom_indices.size() ==
-              input.molecules[index].atom_count());
-        CHECK(partition.targets[index].active_bond_indices.size() ==
-              input.molecules[index].bond_count());
-        for (std::size_t atom_index = 0; atom_index < input.molecules[index].atom_count();
-             ++atom_index) {
-            CHECK(partition.targets[index].active_atom_indices[atom_index] == atom_index);
-        }
-        for (std::size_t bond_index = 0; bond_index < input.molecules[index].bond_count();
-             ++bond_index) {
-            CHECK(partition.targets[index].active_bond_indices[bond_index] == bond_index);
-        }
-    }
-    CHECK(partition.active_molecules[1].coordination_bond_count() == 1);
-    CHECK(partition.targets[1].active_coordination_indices == std::vector<std::size_t>{0});
+    CHECK(partition.empty());
+    CHECK(&partition.calculated(input.molecules) == &input.molecules);
+    CHECK_FALSE(partition.ions().has_value());
+    CHECK(partition.ions(1).empty());
+    CHECK(partition.point_sources(1, 0).empty());
+    CHECK(partition.supplied_atom(1, 2) == 2);
+    CHECK(partition.supplied_coordination_bond(1, 0) == 0);
 }
 
 TEST_CASE("fixed-charge reassembly scatters active charges and preserves assignment metadata",
-          "[calculation][fixed-charge-partition]") {
+          "[calculation][fixed-ion-partition]") {
     const auto result = [] {
         auto input = make_partition_input({{3, 3, -0.25}, {1, 2, 0.5}, {3, 0, 0.75}});
         const auto partition =
-            calculation::detail::make_fixed_charge_partition(input.molecules, input.fixed_ions);
+            calculation::detail::FixedIonPartition{input.molecules, input.fixed_ions};
         const auto active_charges = make_active_charge_set();
-        const auto reassembled =
-            calculation::detail::reassemble_fixed_charge_results(active_charges, partition);
+        const auto reassembled = partition.with_ions(active_charges);
 
         return reassembled;
     }();
@@ -261,16 +244,16 @@ TEST_CASE("fixed-charge reassembly scatters active charges and preserves assignm
 }
 
 TEST_CASE("fixed-charge reassembly supports identity partitions and absent parameter IDs",
-          "[calculation][fixed-charge-partition]") {
+          "[calculation][fixed-ion-partition]") {
     auto input = make_partition_input({});
     const auto partition =
-        calculation::detail::make_fixed_charge_partition(input.molecules, input.fixed_ions);
+        calculation::detail::FixedIonPartition{input.molecules, input.fixed_ions};
     const auto active = chargefw::charges::ChargeSet{
         "identity-method",
         {{chargefw::charges::ChargeTarget{1, std::nullopt},
           chargefw::charges::AtomicCharges{{1.0, 2.0, 3.0, 4.0}}}},
     };
-    const auto result = calculation::detail::reassemble_fixed_charge_results(active, partition);
+    const auto result = partition.with_ions(active);
 
     CHECK(result.method_id() == "identity-method");
     CHECK_FALSE(result.parameter_set_id().has_value());
@@ -282,28 +265,26 @@ TEST_CASE("fixed-charge reassembly supports identity partitions and absent param
 }
 
 TEST_CASE("fixed-charge reassembly rejects target and active-size mismatches",
-          "[calculation][fixed-charge-partition]") {
+          "[calculation][fixed-ion-partition]") {
     auto input = make_partition_input({{1, 2, 0.5}});
     const auto partition =
-        calculation::detail::make_fixed_charge_partition(input.molecules, input.fixed_ions);
+        calculation::detail::FixedIonPartition{input.molecules, input.fixed_ions};
     const auto wrong_size = chargefw::charges::ChargeSet{
         "test-method",
         {{chargefw::charges::ChargeTarget{1, std::nullopt},
           chargefw::charges::AtomicCharges{{1.0, 2.0}}}},
     };
-    CHECK_THROWS_AS(calculation::detail::reassemble_fixed_charge_results(wrong_size, partition),
-                    std::invalid_argument);
+    CHECK_THROWS_AS(partition.with_ions(wrong_size), std::logic_error);
 
     const auto wrong_target = chargefw::charges::ChargeSet{
         "test-method",
         {{chargefw::charges::ChargeTarget{99, std::nullopt}, chargefw::charges::AtomicCharges{{}}}},
     };
-    CHECK_THROWS_AS(calculation::detail::reassemble_fixed_charge_results(wrong_target, partition),
-                    std::out_of_range);
+    CHECK_THROWS_AS(partition.with_ions(wrong_target), std::out_of_range);
 }
 
-TEST_CASE("fixed-charge partition factory shares source validation",
-          "[calculation][fixed-charge-partition]") {
+TEST_CASE("fixed-ion partition factory shares source validation",
+          "[calculation][fixed-ion-partition]") {
     const auto unbonded = core::MoleculeCollection{
         std::vector{core::Molecule{std::vector{core::Atom{6}, core::Atom{6}},
                                    {},
@@ -314,18 +295,17 @@ TEST_CASE("fixed-charge partition factory shares source validation",
                                    {core::Conformer{{{0.0, 0.0, 0.0}, {2.0, 0.0, 0.0}}}}}}};
     const auto fixed_ions = calculation::FixedIons{{{0, 0, 1.0}}};
 
-    CHECK_THROWS_AS(calculation::detail::make_fixed_charge_partition(
-                        unbonded, calculation::FixedIons{{{1, 0, 1.0}}}),
-                    calculation::RequestError);
-    const auto refused = chargefw::test::thrown<calculation::RequestError>([&] {
-        static_cast<void>(calculation::detail::make_fixed_charge_partition(bonded, fixed_ions));
-    });
+    CHECK_THROWS_AS(
+        calculation::detail::FixedIonPartition(unbonded, calculation::FixedIons{{{1, 0, 1.0}}}),
+        calculation::RequestError);
+    const auto refused = chargefw::test::thrown<calculation::RequestError>(
+        [&] { static_cast<void>(calculation::detail::FixedIonPartition(bonded, fixed_ions)); });
     REQUIRE(refused.has_value());
     CHECK(refused->kind() == calculation::RequestErrorKind::invalid_fixed_ions);
     const auto coincident = core::MoleculeCollection{
         std::vector{core::Molecule{std::vector{core::Atom{6}, core::Atom{6}},
                                    {},
                                    {core::Conformer{{{0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}}}}}}};
-    CHECK_THROWS_AS(calculation::detail::make_fixed_charge_partition(coincident, fixed_ions),
+    CHECK_THROWS_AS(calculation::detail::FixedIonPartition(coincident, fixed_ions),
                     calculation::RequestError);
 }

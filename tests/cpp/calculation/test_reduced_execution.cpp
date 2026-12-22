@@ -1,7 +1,7 @@
 #include "calculation/calculation_request.h"
 #include "calculation/cover_execution.h"
 #include "calculation/cutoff_execution.h"
-#include "calculation/fixed_charge_partition.h"
+#include "calculation/fixed_ion_partition.h"
 #include "calculation/reduced_execution.h"
 #include "features/topology_helpers.h"
 #include "support/test_calculation.h"
@@ -746,10 +746,10 @@ TEST_CASE("fixed-charge cutoff and cover diagnostics map active centers to origi
                        {},
                        {core::Conformer{{core::Position{.x = 0.0}, core::Position{.x = 20.0}}}},
                        "mapped-source"}}};
-    const auto partition = calculation::detail::make_fixed_charge_partition(
+    const auto partition = calculation::detail::FixedIonPartition{
         original, calculation::FixedIons{
-                      .sources = {{.molecule_index = 0, .atom_index = 0, .charge = 0.25}}});
-    const features::PreparedMoleculeCollection active{partition.active_molecules};
+                      .sources = {{.molecule_index = 0, .atom_index = 0, .charge = 0.25}}}};
+    const features::PreparedMoleculeCollection active{partition.calculated(original)};
     FailingFixedIonsFragmentMethod method;
     const methods::ApplicableMethod selected{.method = &method, .parameter_set = nullptr};
 
@@ -760,11 +760,11 @@ TEST_CASE("fixed-charge cutoff and cover diagnostics map active centers to origi
             if (mode == calculation::ExecutionMode::cutoff) {
                 static_cast<void>(calculation::calculate_cutoff_charges(
                     selected, active, policy, 1, calculation::default_calculation_observer(),
-                    &partition));
+                    partition));
             } else {
                 static_cast<void>(calculation::calculate_cover_charges(
                     selected, active, policy, 1, calculation::default_calculation_observer(),
-                    &partition));
+                    partition));
             }
         };
         // A method failure names the atom of the failed fragment as in the input molecule: the

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "calculation/fixed_charge_partition.h"
+#include "calculation/fixed_ion_partition.h"
 #include "calculation/fragment_failure.h"
 #include "methods/method_applicability.h"
 
@@ -63,8 +63,8 @@ struct ReducedTarget {
     std::span<const methods::FixedPointSource> fixed_sources;
     const features::SpatialFragmentBuilder& fragments;
     double radius;
-    // nullptr without fixed ions.
-    const FixedChargePartitionTarget* partition_target;
+    const FixedIonPartition& fixed_ions;
+    std::size_t molecule_index;
     std::size_t max_threads;
     const ProgressContext& progress;
 
@@ -73,9 +73,7 @@ struct ReducedTarget {
     template <typename Retain>
     auto calculate_fragment(const std::size_t center_atom_index, Retain&& retain) const -> void {
         const auto original_atom_index = [&] {
-            return partition_target == nullptr
-                       ? center_atom_index
-                       : partition_target->active_atom_indices.at(center_atom_index);
+            return fixed_ions.supplied_atom(molecule_index, center_atom_index);
         };
         // A method failure keeps its kind and gets the atom; anything else is an error in
         // ChargeFW, described with the fragment. std::bad_alloc passes unchanged.
@@ -105,8 +103,7 @@ using ReducedTargetCalculator = auto (*)(const ReducedTarget& target, std::span<
 calculate_reduced_charges(const ExecutionMode mode, const methods::ApplicableMethod& selected,
                           const features::PreparedMoleculeCollection& molecules,
                           const ExecutionPolicy& policy, const std::size_t max_threads,
-                          const CalculationObserver& observer,
-                          const FixedChargePartition* fixed_charge_partition,
+                          const CalculationObserver& observer, const FixedIonPartition& fixed_ions,
                           ReducedTargetCalculator calculate_target) -> charges::ChargeSet;
 
 } // namespace chargefw::calculation::detail

@@ -13,7 +13,7 @@ target_sources(chargefw_objects
         cutoff_execution.cpp
         estimate.cpp
         execution_assessment.cpp
-        fixed_charge_partition.cpp
+        fixed_ion_partition.cpp
         full_execution.cpp
         input_issues.cpp
         observer.cpp
@@ -23,7 +23,7 @@ target_sources(chargefw_objects
         cover_execution.h
         cutoff_execution.h
         execution_assessment.h
-        fixed_charge_partition.h
+        fixed_ion_partition.h
         full_execution.h
         input_checks.h
         observer_notifications.h

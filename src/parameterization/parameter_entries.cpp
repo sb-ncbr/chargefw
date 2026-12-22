@@ -60,9 +60,8 @@ auto atom_entries(const calculation::ExecutionPlan& plan)
     const auto classifications = AssessmentAccess::classifications(plan);
     static_cast<void>(parameter_set(plan));
     const auto& molecules = AssessmentAccess::source_molecules(plan);
-    // With fixed ions, each classification covers the active part of its molecule, whose atoms
-    // map back to the molecule's atoms through the partition.
-    const auto* partition = AssessmentAccess::partition(plan);
+    const auto& calculated = AssessmentAccess::molecules(plan);
+    const auto& fixed_ions = AssessmentAccess::fixed_ions(plan);
     if (classifications.size() != molecules.size()) {
         throw std::logic_error{"the plan does not classify every molecule of its assessment"};
     }
@@ -71,22 +70,11 @@ auto atom_entries(const calculation::ExecutionPlan& plan)
     for (std::size_t index = 0; index < molecules.size(); ++index) {
         auto& entries = result.emplace_back(molecules[index].atom_count());
         const auto atoms = classifications[index].atom().parameter_entry_indices();
-        if (atoms.empty()) {
-            continue;
-        }
-        if (partition == nullptr) {
-            if (atoms.size() != entries.size()) {
-                throw std::logic_error{"an atom classification does not cover its molecule"};
-            }
-            std::ranges::copy(atoms, entries.begin());
-            continue;
-        }
-        const auto& active = partition->targets.at(index).active_atom_indices;
-        if (atoms.size() != active.size()) {
-            throw std::logic_error{"an atom classification does not cover the active atoms"};
+        if (!atoms.empty() && atoms.size() != calculated[index].molecule().atom_count()) {
+            throw std::logic_error{"an atom classification does not cover its molecule"};
         }
         for (std::size_t atom = 0; atom < atoms.size(); ++atom) {
-            entries.at(active[atom]) = atoms[atom];
+            entries.at(fixed_ions.supplied_atom(index, atom)) = atoms[atom];
         }
     }
     return result;

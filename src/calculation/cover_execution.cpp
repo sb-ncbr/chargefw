@@ -84,11 +84,9 @@ auto calculate_cover_charges(const methods::ApplicableMethod& selected,
                              const features::PreparedMoleculeCollection& molecules,
                              const ExecutionPolicy& policy, const std::size_t max_threads,
                              const CalculationObserver& observer,
-                             const detail::FixedChargePartition* fixed_charge_partition)
-    -> charges::ChargeSet {
+                             const detail::FixedIonPartition& fixed_ions) -> charges::ChargeSet {
     return detail::calculate_reduced_charges(ExecutionMode::cover, selected, molecules, policy,
-                                             max_threads, observer, fixed_charge_partition,
-                                             calculate_target);
+                                             max_threads, observer, fixed_ions, calculate_target);
 }
 
 } // namespace chargefw::calculation

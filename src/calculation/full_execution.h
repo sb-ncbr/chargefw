@@ -1,5 +1,6 @@
 #pragma once
 
+#include "calculation/fixed_ion_partition.h"
 #include "methods/method_applicability.h"
 
 #include <chargefw/calculation/observer.h>
@@ -9,15 +10,12 @@
 #include <cstddef>
 
 namespace chargefw::calculation {
-namespace detail {
-struct FixedChargePartition;
-}
 
-[[nodiscard]] auto
-calculate_full_charges(const methods::ApplicableMethod& selected,
-                       const features::PreparedMoleculeCollection& molecules,
-                       std::size_t max_threads, const CalculationObserver& observer,
-                       const detail::FixedChargePartition* fixed_charge_partition = nullptr)
+[[nodiscard]] auto calculate_full_charges(const methods::ApplicableMethod& selected,
+                                          const features::PreparedMoleculeCollection& molecules,
+                                          std::size_t max_threads,
+                                          const CalculationObserver& observer,
+                                          const detail::FixedIonPartition& fixed_ions = {})
     -> charges::ChargeSet;
 
 } // namespace chargefw::calculation

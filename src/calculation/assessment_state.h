@@ -1,6 +1,6 @@
 #pragma once
 
-#include "calculation/fixed_charge_partition.h"
+#include "calculation/fixed_ion_partition.h"
 #include "methods/method_applicability.h"
 
 #include <chargefw/calculation/assessment.h>
@@ -9,7 +9,6 @@
 #include <chargefw/features/prepared_molecule_collection.h>
 #include <chargefw/parameters/models/parameter_set.h>
 
-#include <memory>
 #include <utility>
 #include <vector>
 
@@ -21,12 +20,10 @@ namespace chargefw::calculation::detail {
 struct AssessmentState {
     AssessmentState(core::MoleculeCollection supplied_molecules,
                     std::vector<parameters::ParameterSet> supplied_parameter_sets,
-                    std::unique_ptr<FixedChargePartition> partition)
+                    FixedIonPartition partition)
         : molecules{std::move(supplied_molecules)},
-          parameter_sets{std::move(supplied_parameter_sets)},
-          fixed_charge_partition{std::move(partition)},
-          prepared_molecules{fixed_charge_partition ? fixed_charge_partition->active_molecules
-                                                    : molecules} {}
+          parameter_sets{std::move(supplied_parameter_sets)}, fixed_ions{std::move(partition)},
+          prepared_molecules{fixed_ions.calculated(molecules)} {}
 
     AssessmentState(const AssessmentState&) = delete;
     auto operator=(const AssessmentState&) -> AssessmentState& = delete;
@@ -36,8 +33,8 @@ struct AssessmentState {
 
     core::MoleculeCollection molecules;
     std::vector<parameters::ParameterSet> parameter_sets;
-    std::unique_ptr<FixedChargePartition> fixed_charge_partition;
-    // With fixed ions, the active parts of the molecules.
+    FixedIonPartition fixed_ions;
+    // With fixed ions, the molecules without them.
     features::PreparedMoleculeCollection prepared_molecules;
     // The applicable candidates, best first. The plans point into it.
     std::vector<methods::ApplicableMethod> candidates;

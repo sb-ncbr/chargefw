@@ -252,14 +252,10 @@ auto calculate_reduced_charges(const ExecutionMode mode, const methods::Applicab
                                const features::PreparedMoleculeCollection& molecules,
                                const ExecutionPolicy& policy, const std::size_t max_threads,
                                const CalculationObserver& observer,
-                               const FixedChargePartition* fixed_charge_partition,
+                               const FixedIonPartition& fixed_ions,
                                const ReducedTargetCalculator calculate_target)
     -> charges::ChargeSet {
-    methods::detail::validate_selected_candidate(selected, molecules,
-                                                 fixed_charge_partition != nullptr);
-    if (fixed_charge_partition != nullptr) {
-        validate_partition_active_molecules(molecules, *fixed_charge_partition);
-    }
+    methods::detail::validate_selected_candidate(selected, molecules, !fixed_ions.empty());
     methods::detail::validate_coordinate_targets(selected, molecules);
     validate_reduced_request(selected, policy, mode);
     const auto radius = policy.radius();
@@ -270,17 +266,9 @@ auto calculate_reduced_charges(const ExecutionMode mode, const methods::Applicab
             const parameters::ParameterClassification* classification,
             const std::optional<std::size_t> conformer_index,
             const std::size_t fragment_max_threads, const ProgressContext& target_ctx) {
-            const auto* partition_target =
-                fixed_charge_partition == nullptr
-                    ? nullptr
-                    : std::addressof(fixed_charge_partition->targets.at(target_ctx.molecule_index));
             auto values = std::vector<double>(molecule.molecule().atom_count());
             const auto charge_context =
                 prepare_reduced_charge_context(selected, molecule, classification);
-            const auto fixed_sources =
-                partition_target == nullptr
-                    ? std::vector<methods::FixedPointSource>{}
-                    : materialize_fixed_point_sources(*partition_target, *conformer_index);
             const features::ConformerFeatures geometry{molecule.molecule(), *conformer_index};
             const features::SpatialFragmentBuilder fragments{molecule, geometry};
 
@@ -288,10 +276,12 @@ auto calculate_reduced_charges(const ExecutionMode mode, const methods::Applicab
                                            .selected = selected,
                                            .classification = classification,
                                            .charge_context = charge_context,
-                                           .fixed_sources = fixed_sources,
+                                           .fixed_sources = fixed_ions.point_sources(
+                                               target_ctx.molecule_index, conformer_index),
                                            .fragments = fragments,
                                            .radius = *radius,
-                                           .partition_target = partition_target,
+                                           .fixed_ions = fixed_ions,
+                                           .molecule_index = target_ctx.molecule_index,
                                            .max_threads = fragment_max_threads,
                                            .progress = target_ctx},
                              values);

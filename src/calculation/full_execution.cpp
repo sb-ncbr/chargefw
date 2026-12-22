@@ -1,6 +1,5 @@
 #include "calculation/full_execution.h"
 
-#include "calculation/fixed_charge_partition.h"
 #include "calculation/target_execution.h"
 #include "calculation/target_input.h"
 #include "methods/applicable_method_execution.h"
@@ -12,8 +11,8 @@
 #include <chargefw/parameters/classification/parameter_classification.h>
 
 #include <cstddef>
-#include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -38,10 +37,10 @@ auto validate_calculated_charges(const methods::Method& method,
                                     const features::PreparedMolecule& molecule,
                                     const parameters::ParameterClassification* classification,
                                     const std::optional<std::size_t> conformer_index,
-                                    const detail::FixedChargePartitionTarget* partition_target)
+                                    const std::span<const methods::FixedPointSource> fixed_sources)
     -> charges::AtomicCharges {
     return detail::with_target_input(
-        selected, molecule, classification, conformer_index, partition_target,
+        selected, molecule, classification, conformer_index, fixed_sources,
         [&](const methods::CalculationInput& input) {
             auto atomic_charges = methods::detail::calculate_charges(*selected.method, input);
             validate_calculated_charges(*selected.method, molecule, atomic_charges);
@@ -54,13 +53,8 @@ auto validate_calculated_charges(const methods::Method& method,
 auto calculate_full_charges(const methods::ApplicableMethod& selected,
                             const features::PreparedMoleculeCollection& molecules,
                             const std::size_t max_threads, const CalculationObserver& observer,
-                            const detail::FixedChargePartition* fixed_charge_partition)
-    -> charges::ChargeSet {
-    methods::detail::validate_selected_candidate(selected, molecules,
-                                                 fixed_charge_partition != nullptr);
-    if (fixed_charge_partition != nullptr) {
-        detail::validate_partition_active_molecules(molecules, *fixed_charge_partition);
-    }
+                            const detail::FixedIonPartition& fixed_ions) -> charges::ChargeSet {
+    methods::detail::validate_selected_candidate(selected, molecules, !fixed_ions.empty());
     methods::detail::validate_coordinate_targets(selected, molecules);
 
     return detail::execute_calculation_targets(
@@ -70,12 +64,9 @@ auto calculate_full_charges(const methods::ApplicableMethod& selected,
             const parameters::ParameterClassification* classification,
             const std::optional<std::size_t> conformer_index, const std::size_t,
             const detail::ProgressContext& context) {
-            const auto* partition_target =
-                fixed_charge_partition == nullptr
-                    ? nullptr
-                    : std::addressof(fixed_charge_partition->targets.at(context.molecule_index));
-            return calculate_target(selected, molecule, classification, conformer_index,
-                                    partition_target);
+            return calculate_target(
+                selected, molecule, classification, conformer_index,
+                fixed_ions.point_sources(context.molecule_index, conformer_index));
         });
 }
 
